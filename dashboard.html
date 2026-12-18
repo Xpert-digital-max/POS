@@ -1110,6 +1110,21 @@
         let dashboardOwnerUid = null;
         let OWNER_TOKEN = null;      // session token from owner-session (owner) or admin_create_owner_session (SaaS admin)
         let IS_SAAS_ADMIN = false;
+
+        // ชำระเงินแพ็กเกจ/โควต้า/สาขา: ราคาและการต่ออายุทำที่เซิร์ฟเวอร์ (billing-apply) ไม่เชื่อค่าจากเบราว์เซอร์
+        async function billingApply(kind, planId, slipUrl, branchId) {
+            if (!OWNER_TOKEN || IS_SAAS_ADMIN) {
+                return { data: null, error: new Error('ต้องเข้าสู่ระบบด้วย LINE ของเจ้าของร้านเพื่อชำระเงิน (ลองเปิดหน้านี้ใหม่จากแอป LINE)') };
+            }
+            try {
+                const r = await fetch(`${CONFIG.supabaseUrl}/functions/v1/billing-apply`, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json', 'apikey': CONFIG.supabaseKey },
+                    body: JSON.stringify({ token: OWNER_TOKEN, kind, plan_id: planId, slip_url: slipUrl, branch_id: branchId || null })
+                });
+                return { data: await r.json(), error: null };
+            } catch (e) { return { data: null, error: e }; }
+        }
         let categories = [];
         let editingMenuId = null;
         let editingCategoryId = null;
@@ -2526,25 +2541,12 @@ async function loadVendorData(uid) {
                 const { data: publicData } = supabaseClient.storage.from('slip-images').getPublicUrl(fileName); 
                 const slipUrl = publicData.publicUrl;
 
-                const { data: verifyResult, error: verifyError } = await supabaseClient.functions.invoke('verify-slip-thunder', { 
-                    body: { slip_url: slipUrl, amount: Number(expectedPrice), vendor_id: vendorData.id, branch_id: branchId, payment_context: 'BRANCH_SUBSCRIPTION' } 
-                });
+                const { data: verifyResult, error: verifyError } = await billingApply('branch', planId, slipUrl, branchId);
                 if (verifyError || !verifyResult) { throw new Error("ไม่มีการตอบกลับจากระบบตรวจสลิป"); }
 
-                const isDuplicate = verifyResult.data?.isDuplicate === true || verifyResult.debug?.code === 'DUPLICATE_SLIP';
-                await supabaseClient.from('payment_transactions').insert([{ 
-                    vendor_id: vendorData.id, payment_context: 'BRANCH_SUBSCRIPTION', amount_expected: Number(expectedPrice), 
-                    amount_in_slip: verifyResult.data?.amountInSlip || null, slip_url: slipUrl, verification_status: verifyResult.status, 
-                    is_duplicate: isDuplicate, raw_response: verifyResult 
-                }]);
-
                 if (verifyResult.status === 'success') {
-                    const { data: bData } = await supabaseClient.from('branches').select('subscription_expires_at, branch_name').eq('id', branchId).single();
-                    let expDate = bData.subscription_expires_at && new Date(bData.subscription_expires_at) > new Date() 
-                                  ? new Date(bData.subscription_expires_at) : new Date();
-                    expDate.setDate(expDate.getDate() + selectedPlanObj.days);
-
-                    await supabaseClient.from('branches').update({ subscription_expires_at: expDate.toISOString() }).eq('id', branchId);
+                    const { data: bData } = await supabaseClient.from('branches').select('branch_name').eq('id', branchId).single();
+                    const expDate = new Date(verifyResult.applied.expires_at);
 
                     fetch(CONFIG.gasWebhookUrl, { 
                         method: 'POST', redirect: 'follow', headers: { "Content-Type": "text/plain;charset=utf-8" }, 
@@ -2998,6 +3000,9 @@ async function loadVendorData(uid) {
                 alert("เกิดข้อผิดพลาด: ไม่พบแพ็กเกจในระบบ"); 
                 throw new Error("ไม่พบแพ็กเกจใน Config: " + planId); 
             }
+            if (selectedPlanObj.type === 'branch') {
+                alert("สำหรับต่ออายุสาขาย่อย กรุณาไปที่เมนู 'จัดการสาขา'"); return;
+            }
 
             const planDays = selectedPlanObj.days; 
             const addedQuota = selectedPlanObj.quota || 0;
@@ -3012,56 +3017,18 @@ async function loadVendorData(uid) {
                 const { data: publicData } = supabaseClient.storage.from('slip-images').getPublicUrl(fileName); 
                 const slipUrl = publicData.publicUrl;
 
-                const { data: verifyResult, error: verifyError } = await supabaseClient.functions.invoke('verify-slip-thunder', { 
-                    body: { slip_url: slipUrl, amount: Number(expectedPrice), vendor_id: vendorData.id, branch_id: null, payment_context: 'SUBSCRIPTION_PAYMENT' } 
-                });
+                const { data: verifyResult, error: verifyError } = await billingApply('subscription', planId, slipUrl, null);
                 
                 if (verifyError || !verifyResult) { 
                     throw new Error(verifyError ? verifyError.message : "ไม่มีการตอบกลับจากระบบตรวจสลิป"); 
                 }
 
-                const isDuplicate = verifyResult.data?.isDuplicate === true || verifyResult.debug?.code === 'DUPLICATE_SLIP';
-                await supabaseClient.from('payment_transactions').insert([{ 
-                    vendor_id: vendorData.id, payment_context: 'SUBSCRIPTION_PAYMENT', amount_expected: Number(expectedPrice), 
-                    amount_in_slip: verifyResult.data?.amountInSlip || null, slip_url: slipUrl, verification_status: verifyResult.status, 
-                    is_duplicate: isDuplicate, raw_response: verifyResult 
-                }]);
-
                 if (verifyResult.status === 'success') {
-                    if (selectedPlanObj.type === 'branch') {
-                        alert("สำหรับต่ออายุสาขาย่อย กรุณาไปที่เมนู 'จัดการสาขา' ระบบกำลังอัปเดตเพื่อรองรับการต่ออายุรายสาขาครับ");
-                        btn.innerText = "ยืนยันการต่ออายุ"; btn.disabled = false;
-                        return;
-                    }
-
-                    let baseDate = new Date(); 
-                    if (vendorData.subscription_expires_at) { 
-                        const currentExp = new Date(vendorData.subscription_expires_at); 
-                        if (currentExp > baseDate) baseDate = currentExp; 
-                    }
-                    baseDate.setDate(baseDate.getDate() + planDays); 
-                    
-                    const newQuota = (vendorData.slip_quota || 0) + addedQuota;
-                    const enableRestaurantMode = (selectedPlanObj.type === 'restaurant');
-
-                    await supabaseClient.from('vendors').update({ 
-                        subscription_plan: planId, 
-                        subscription_days: planDays, 
-                        subscription_expires_at: baseDate.toISOString(), 
-                        slip_check_mode: selectedPlanObj.mode || 'auto', 
-                        is_subscription_active: true, 
-                        slip_quota: newQuota,
-                        restaurant_mode_enabled: enableRestaurantMode
-                    }).eq('id', vendorData.id);
-
-                    const commission = vendorData.referrer_id ? Number(selectedPlanObj.comm || 0) : 0;
-                    if (vendorData.referrer_id && commission > 0) {
-                        const { data: refData, error: refError } = await supabaseClient.from('vendors').select('id, wallet_balance').eq('id', vendorData.referrer_id).single();
-                        if (!refError) { 
-                            const newBalance = Number(refData.wallet_balance || 0) + commission; 
-                            await supabaseClient.from('vendors').update({ wallet_balance: newBalance }).eq('id', vendorData.referrer_id); 
-                        }
-                    }
+                    const ap = verifyResult.applied || {};
+                    const baseDate = new Date(ap.expires_at);
+                    const newQuota = Number(ap.slip_quota || 0);
+                    const enableRestaurantMode = ap.restaurant_mode_enabled === true;
+                    const commission = Number(ap.commission || 0);
 
                     vendorData.subscription_plan = planId; 
                     vendorData.subscription_expires_at = baseDate.toISOString(); 
@@ -3113,14 +3080,11 @@ async function loadVendorData(uid) {
                 const { error: uploadError } = await supabaseClient.storage.from('slip-images').upload(fileName, file); if (uploadError) throw uploadError;
                 const { data: publicData } = supabaseClient.storage.from('slip-images').getPublicUrl(fileName); const slipUrl = publicData.publicUrl;
 
-                const { data: verifyResult, error: verifyError } = await supabaseClient.functions.invoke('verify-slip-thunder', { body: { slip_url: slipUrl, amount: Number(expectedPrice), vendor_id: vendorData.id, branch_id: null, payment_context: 'QUOTA_TOPUP' } });
+                const { data: verifyResult, error: verifyError } = await billingApply('topup', select.value, slipUrl, null);
                 if (verifyError || !verifyResult) { throw new Error(verifyError ? verifyError.message : "ไม่มีการตอบกลับจากระบบตรวจสลิป"); }
 
-                const isDuplicate = verifyResult.data?.isDuplicate === true || verifyResult.debug?.code === 'DUPLICATE_SLIP';
-                await supabaseClient.from('payment_transactions').insert([{ vendor_id: vendorData.id, payment_context: 'QUOTA_TOPUP', amount_expected: Number(expectedPrice), amount_in_slip: verifyResult.data?.amountInSlip || null, slip_url: slipUrl, verification_status: verifyResult.status, is_duplicate: isDuplicate, raw_response: verifyResult }]);
-
                 if (verifyResult.status === 'success') {
-                    const newQuota = (vendorData.slip_quota || 0) + addedQuota; await supabaseClient.from('vendors').update({ slip_quota: newQuota }).eq('id', vendorData.id); vendorData.slip_quota = newQuota;
+                    const newQuota = Number(verifyResult.applied?.slip_quota || 0); vendorData.slip_quota = newQuota;
                     fetch(CONFIG.gasWebhookUrl, { method: 'POST', redirect: 'follow', headers: { "Content-Type": "text/plain;charset=utf-8" }, body: JSON.stringify({ action: 'notify_admin_payment', type: 'topup', vendor_id: vendorData.id, store_name: vendorData.name, plan_name: opt.text.split(' - ')[0], amount: expectedPrice, referrer_id: null, commission: 0 }) }).catch(e => console.log(e));
                     alert(`🎉 เติมโควต้าสำเร็จ ได้รับเพิ่ม ${addedQuota} บิล\nโควต้าคงเหลือ: ${newQuota} บิล`); renderSubscriptionInfo(); await loadBillingInfo(); fileInput.value = '';
                 } else { 
