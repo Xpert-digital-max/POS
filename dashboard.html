@@ -1108,6 +1108,8 @@
         let marketingWalletPaymentAccount = null;
         let packagePaymentAccount = null;
         let dashboardOwnerUid = null;
+        let OWNER_TOKEN = null;      // session token from owner-session (owner) or admin_create_owner_session (SaaS admin)
+        let IS_SAAS_ADMIN = false;
         let categories = [];
         let editingMenuId = null;
         let editingCategoryId = null;
@@ -1804,6 +1806,22 @@ async function initDashboard() {
 
     console.log("[INIT] เริ่มต้น Dashboard...");
 
+    // โหมดผู้ดูแลระบบ SaaS: เปิดจาก admin.html ด้วย ?admin_token=... (ไม่ต้องล็อกอิน LINE)
+    const urlAdminToken = new URLSearchParams(window.location.search).get('admin_token');
+    if (urlAdminToken) {
+        sessionStorage.setItem('npx_admin_token', urlAdminToken);
+        history.replaceState(null, '', window.location.pathname);
+    }
+    const adminToken = sessionStorage.getItem('npx_admin_token');
+    if (adminToken) {
+        IS_SAAS_ADMIN = true;
+        OWNER_TOKEN = adminToken;
+        document.body.insertAdjacentHTML('afterbegin',
+            '<div style="background:#b45309;color:#fff;padding:8px 12px;text-align:center;font-weight:bold;position:sticky;top:0;z-index:9999;">🛠️ โหมดผู้ดูแลระบบ SaaS: กำลังจัดการหลังบ้านร้านค้า (หมดอายุใน 2 ชั่วโมง)</div>');
+        await loadVendorData(null);
+        return;
+    }
+
     try {
 
         await liff.init({
@@ -1833,6 +1851,19 @@ async function initDashboard() {
         );
 
         dashboardOwnerUid = profile.userId;
+
+        // แลก LINE ID token เป็น session token ฝั่งเซิร์ฟเวอร์ (ถ้าล้มเหลว ใช้วิธีเดิมต่อไปได้)
+        try {
+            const idToken = liff.getIDToken();
+            if (idToken) {
+                const r = await fetch(`${CONFIG.supabaseUrl}/functions/v1/owner-session`, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json', 'apikey': CONFIG.supabaseKey },
+                    body: JSON.stringify({ id_token: idToken })
+                });
+                if (r.ok) { OWNER_TOKEN = (await r.json()).token || null; }
+            }
+        } catch (e) { console.warn('[INIT] owner-session ไม่พร้อมใช้งาน ใช้โหมดเดิม', e); }
 
         await loadVendorData(
             profile.userId
@@ -1866,11 +1897,14 @@ async function initDashboard() {
 
 async function loadVendorData(uid) {
             try {
-                const { data, error } = await supabaseClient
-                    .from('vendors')
-                    .select('*')
-                    .eq('line_owner_uid', uid)
-                    .maybeSingle();
+                let data = null, error = null;
+                if (OWNER_TOKEN) {
+                    ({ data, error } = await supabaseClient.rpc('owner_get_vendor', { p_token: OWNER_TOKEN }));
+                    if ((error || !data) && !IS_SAAS_ADMIN) { OWNER_TOKEN = null; data = null; error = null; }
+                }
+                if (!OWNER_TOKEN && !IS_SAAS_ADMIN) {
+                    ({ data, error } = await supabaseClient.from('vendors').select('*').eq('line_owner_uid', uid).maybeSingle());
+                }
 
                 if (error) throw error;
 
@@ -2316,7 +2350,9 @@ async function loadVendorData(uid) {
             if(!confirm("ต้องการบันทึก/เปลี่ยนรหัสผ่านพนักงานใช่หรือไม่?")) return;
 
             try {
-                const { error } = await supabaseClient.rpc('set_branch_password', { p_branch_id: branchId, p_password: pwInput });
+                const { error } = OWNER_TOKEN
+                    ? await supabaseClient.rpc('owner_set_branch_password', { p_token: OWNER_TOKEN, p_branch_id: branchId, p_password: pwInput })
+                    : await supabaseClient.rpc('set_branch_password', { p_branch_id: branchId, p_password: pwInput });
                 if (error) throw error;
                 alert("✅ ตั้งรหัสผ่านสำเร็จ!");
                 document.getElementById(`pw_${branchId}`).value = '';
@@ -4437,10 +4473,9 @@ const safeImgUrl = encodeURIComponent(item.image_url || '')
             if(btn) { btn.innerText = "⏳ กำลังบันทึก..."; btn.disabled = true; }
 
             try {
-                const { error } = await supabaseClient.from('branches').update({ 
-                    cashier_pin: pCashier || null, 
-                    kitchen_pin: pKitchen || null 
-                }).eq('id', mainBranchId);
+                const { error } = OWNER_TOKEN
+                    ? await supabaseClient.rpc('owner_save_branch_pins', { p_token: OWNER_TOKEN, p_branch_id: mainBranchId, p_cashier: pCashier || null, p_kitchen: pKitchen || null })
+                    : await supabaseClient.from('branches').update({ cashier_pin: pCashier || null, kitchen_pin: pKitchen || null }).eq('id', mainBranchId);
                 
                 if (error) throw error;
                 alert("🔐 อัปเดตรหัส PIN พนักงานสาขาหลักเรียบร้อยแล้ว!");
@@ -4457,7 +4492,9 @@ const safeImgUrl = encodeURIComponent(item.image_url || '')
             
             if(btn) { btn.innerText = "⏳ กำลังบันทึก..."; btn.disabled = true; }
             try {
-                const { error } = await supabaseClient.from('vendors').update({ line_token: token, liff_customer_id: liffId }).eq('id', vendorData.id);
+                const { error } = OWNER_TOKEN
+                    ? await supabaseClient.rpc('owner_update_line_settings', { p_token: OWNER_TOKEN, p_line_token: token, p_liff_id: liffId })
+                    : await supabaseClient.from('vendors').update({ line_token: token, liff_customer_id: liffId }).eq('id', vendorData.id);
                 if(error) throw error;
                 vendorData.line_token = token; vendorData.liff_customer_id = liffId;
                 
