@@ -328,6 +328,17 @@
             } else { alert("รหัสผ่านไม่ถูกต้อง!"); }
         }
 
+        // SaaS admin: เปิดหลังบ้าน (dashboard) ของร้านค้าในแท็บใหม่ ด้วย session ชั่วคราว 2 ชั่วโมง
+        async function openVendorBackoffice(vendorId) {
+            const w = window.open('', '_blank'); // เปิดทันทีเพื่อไม่ให้ popup ถูกบล็อก
+            const { data, error } = await supabaseClient.rpc('admin_create_owner_session', { p_admin_pin: ADMIN_PIN, p_vendor_id: vendorId });
+            if (error || !data) {
+                if (w) w.close();
+                return alert('เปิดหลังบ้านไม่สำเร็จ: ' + (error ? error.message : 'ไม่ทราบสาเหตุ'));
+            }
+            if (w) w.location.href = 'dashboard.html?admin_token=' + encodeURIComponent(data);
+        }
+
         function switchTab(tabId, btnElement) {
             document.querySelectorAll('.tab-content').forEach(el => el.classList.remove('active'));
             document.querySelectorAll('.menu-btn').forEach(el => el.classList.remove('active'));
@@ -1020,6 +1031,7 @@
                     actionBtns += `<button class="btn" style="background:#2563eb; color:white; margin-bottom:5px; width:100%;" onclick="approveVendor('${v.id}', '${String(v.name).replace(/'/g, "\\'")}', '${v.subscription_plan}', '${v.referrer_id || ''}')">✅ อนุมัติแพ็กเกจใหม่</button><br>`;
                 }
 
+                actionBtns += `<button class="btn" style="background:#0f766e; color:white; margin-bottom:5px; width:100%;" onclick="openVendorBackoffice('${v.id}')">🛠️ เข้าจัดการหลังบ้าน</button>`;
                 actionBtns += `<button class="btn" style="background:#ff9800; color:white; width:100%;" onclick="openTopupWalletModal('${v.id}', '${String(v.name).replace(/'/g, "\\'")}', ${Number(v.marketing_wallet || 0)})">💰 ปรับ Marketing Wallet</button>`;
 
                 html += `<tr>
