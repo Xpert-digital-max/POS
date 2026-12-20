@@ -313,14 +313,17 @@
     </div>
 
     <script>
-        const ADMIN_PIN = "9999"; 
+        let ADMIN_PIN = ""; // ไม่เก็บรหัสในโค้ด: ผู้ดูแลพิมพ์ตอนล็อกอิน แล้วตรวจที่ฐานข้อมูล
         const supabaseClient = window.supabase.createClient(CONFIG.supabaseUrl, CONFIG.supabaseKey);
 
         // ตั้งค่าต้นทุน API (บาท ต่อ 1 การตรวจ)
         const COST_PER_API_CALL = 0.50; 
 
-        function checkLogin() {
-            if (document.getElementById('adminPass').value === ADMIN_PIN) {
+        async function checkLogin() {
+            const typed = document.getElementById('adminPass').value;
+            const { data: ok, error } = await supabaseClient.rpc('admin_check_pin', { p_pin: typed });
+            if (!error && ok === true) {
+                ADMIN_PIN = typed;
                 document.getElementById('loginScreen').style.display = 'none'; initAdmin();
             } else { alert("รหัสผ่านไม่ถูกต้อง!"); }
         }
