@@ -120,6 +120,11 @@
         <div style="font-size: 14px;" id="loginInfo">รอการเชื่อมต่อ...</div>
     </div>
 
+<div style="padding:12px;background:#fff8e1;border:1px solid #ffe082;border-radius:8px;margin:10px 20px;">
+<div id="npxPrintStatus" role="status">พิมพ์ตรง: ตั้งค่าและเปิด NPX Print Bridge บนคอม Windows ก่อนใช้งาน</div>
+<button type="button" onclick="document.getElementById('npxPrinterPanel').open=!document.getElementById('npxPrinterPanel').open">⚙ ตั้งค่าเครื่องพิมพ์</button>
+<button type="button" onclick="retryAutomaticKitchenPrint()">ลองส่งบิลที่ยังไม่สำเร็จอีกครั้ง</button>
+<details id="npxPrinterPanel"><summary>เครื่องครัว LAN / แคชเชียร์ USB</summary><div id="npxPrinterSettings" class="card" style="padding:20px;background:white;border:1px solid #ddd;border-radius:10px;margin:16px 0;"></div></details></div>
     <div class="container no-print">
         <!-- Table Board -->
         <div class="table-board">
@@ -218,6 +223,27 @@
         let audioContext = null;
         let staffBranchId = null;
         let isAutoPrint = localStorage.getItem('auto_print_kitchen') === 'true';
+        const npxPrintingOrders = new Set();
+        const npxPrintErrors = new Set();
+        function queueAutomaticKitchenPrint(order) {
+            if (!isAutoPrint || printedOrderIds.includes(order.id) || npxPrintingOrders.has(order.id) || npxPrintErrors.has(order.id)) return;
+            npxPrintingOrders.add(order.id);
+            Promise.resolve().then(() => NPXPrinting.printOrder(order, {
+                vendorId:VENDOR_ID, branchId:order.branch_id || staffBranchId, client:supabaseClient
+            })).then(() => {
+                const stored = JSON.parse(localStorage.getItem('printed_orders') || '[]');
+                printedOrderIds = [...new Set([...stored,...printedOrderIds,order.id])].slice(-500);
+                localStorage.setItem('printed_orders',JSON.stringify(printedOrderIds));
+                document.getElementById('npxPrintStatus').textContent = 'ส่งบิล '+(order.reference_no || order.displayTitle || '')+' ไปเครื่องพิมพ์แล้ว';
+            }).catch(err => {
+                npxPrintErrors.add(order.id);
+                document.getElementById('npxPrintStatus').textContent = 'พิมพ์อัตโนมัติไม่สำเร็จ: '+err.message+' — ตรวจเครื่องก่อนกดพิมพ์ใหม่';
+            }).finally(() => npxPrintingOrders.delete(order.id));
+        }
+        function retryAutomaticKitchenPrint() {
+            npxPrintErrors.clear();
+            newOrders.forEach(queueAutomaticKitchenPrint);
+        }
 
         // =========================================================
         // TAKEAWAY ACK / ALARM V2
@@ -403,6 +429,7 @@
         function toggleAutoPrint() {
             isAutoPrint = document.getElementById('autoPrintToggle').checked;
             localStorage.setItem('auto_print_kitchen', isAutoPrint);
+            if (isAutoPrint) { npxPrintErrors.clear(); newOrders.forEach(queueAutomaticKitchenPrint); }
         }
 
         async function fetchData() {
@@ -531,17 +558,13 @@
                     combinedOrders.forEach(order => {
                         if (!newOrders.find(o => o.id === order.id)) {
                             hasNewAlert = true;
-                            if (isAutoPrint && !printedOrderIds.includes(order.id)) {
-                                printKitchenTicket(encodeURIComponent(JSON.stringify(order)), false);
-                                printedOrderIds.push(order.id);
-                                if (printedOrderIds.length > 100) printedOrderIds.shift();
-                                localStorage.setItem('printed_orders', JSON.stringify(printedOrderIds));
-                            }
+
                         }
                     });
                     if (hasNewAlert) playAlertSound('order');
                 }
 
+                combinedOrders.forEach(queueAutomaticKitchenPrint);
                 newOrders = combinedOrders;
                 syncTakeawayAlarm();
 
@@ -1121,8 +1144,14 @@
             } catch (err) { alert("อัปเดตไม่สำเร็จ กรุณาลองใหม่"); console.error(err); }
         }
 
-        function printKitchenTicket(encodedOrder, isCancel) {
+        async function printKitchenTicket(encodedOrder, isCancel) {
             const order = JSON.parse(decodeURIComponent(encodedOrder));
+            if (NPXPrinting.load(VENDOR_ID,order.branch_id || staffBranchId).enabled) {
+                try {
+                    await NPXPrinting.printOrder(order,{vendorId:VENDOR_ID,branchId:order.branch_id || staffBranchId,client:supabaseClient},{manual:true,isCancel});
+                } catch (err) { alert('ส่งพิมพ์ไม่สำเร็จ: '+err.message); }
+                return;
+            }
             const tableName = order.displayTitle || (order.restaurant_tables ? order.restaurant_tables.table_name : '-');
             const time = new Date(order.created_at).toLocaleTimeString('th-TH');
             
@@ -1671,6 +1700,8 @@ window.addEventListener('load', function(){ setTimeout(function(){ try{ window.p
         });
 
 </script>
+<script src="printer-client.js"></script>
+<script>NPXPrinting.mountSettings(document.getElementById("npxPrinterSettings"),()=>({vendorId:VENDOR_ID,branchId:staffBranchId,client:supabaseClient}));</script>
 </body>
 </html>
 
