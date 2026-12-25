@@ -536,6 +536,7 @@
         <button class="tab-btn active" onclick="switchTab('orders')">📋 ออเดอร์ (Takeaway)</button>
         <!-- [PHASE 2] ปุ่มจัดการโต๊ะ (ซ่อนไว้ก่อนจนกว่าจะเช็ค Feature Flag ผ่าน) -->
         <button id="tabBtnRestaurant" class="tab-btn" style="display:none;" onclick="switchTab('restaurant')">🍽️ จัดการโต๊ะ</button>
+        <button class="tab-btn" onclick="switchTab('table-sales');openOwnerTableSales()">📊 ยอดขายลงโต๊ะ</button>
         <button class="tab-btn" onclick="switchTab('menu')">🍔 เมนูอาหาร</button>
         <button class="tab-btn" onclick="switchTab('settings')">⚙️ ตั้งค่า</button>
     </div>
@@ -627,6 +628,7 @@
         </div>
 
         <!-- 3. หน้าตั้งค่า -->
+        <div id="table-sales" class="tab-content"><div id="ownerTableSalesReport"></div></div>
         <div id="settings" class="tab-content">
 <div id="npxPrinterSettings" class="card" style="padding:20px;background:white;border:1px solid #ddd;border-radius:10px;margin:16px 0;"></div>
 
@@ -5555,6 +5557,15 @@ async function npxReloadOrders(){await loadOrders();}
 </script>
 <script src="printer-client.js"></script>
 <script>NPXPrinting.mountSettings(document.getElementById("npxPrinterSettings"),()=>({vendorId:vendorData && vendorData.id,client:supabaseClient}));</script>
+<script src="table-sales-core.js"></script>
+<script src="table-sales.js"></script>
+<script>
+let ownerTableSalesReport=null;
+function openOwnerTableSales(){
+    if(!vendorData || !vendorData.id)return alert('กรุณารอข้อมูลร้านค้าแล้วกดรายงานอีกครั้ง');
+    if(!ownerTableSalesReport)ownerTableSalesReport=NPXTableSales.mount(document.getElementById('ownerTableSalesReport'),()=>({client:supabaseClient,vendorId:vendorData && vendorData.id,storeName:vendorData && vendorData.name,lockedBranch:false}));
+}
+</script>
 </body>
 </html>
 
