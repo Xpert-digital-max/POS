@@ -1,0 +1,13 @@
+'use strict';
+const vm=require('node:vm'),fs=require('node:fs'),assert=require('node:assert/strict');
+const src=fs.readFileSync(require('node:path').join(__dirname,'../restaurant-orders.html'),'utf8');
+function fn(name){let start=src.indexOf('        function '+name+'(');if(start<0)start=src.indexOf('        async function '+name+'(');let end=src.indexOf('\n        }',start);assert.ok(start>=0&&end>start,name);return src.slice(start,end+10);}
+const fields={billDiscountValue:{value:'10'},billDiscountType:{value:'percent'},billDiscountCategory:{value:'สมาชิก'},billDiscountNote:{value:'VIP'}};
+let printed='',warning='';const ctx={currentViewingSession:{bill_amount:90,discount_type:'percent',discount_value:10,discount_amount:10,discount_category:'สมาชิก',discount_note:'VIP',session_status:'open',payment_status:'unpaid'},currentViewingTable:{table_name:'A1'},currentTableOrders:[{items:[{name:'อาหาร',qty:1,price:100},{name:'ยกเลิก',qty:1,price:60,status:'rejected'}]}],document:{getElementById:id=>fields[id]},alert:x=>{warning=x;},printHtml80mm:(title,html)=>{printed=html;},cleanSystemPaymentNote:x=>x,console};
+vm.createContext(ctx);for(const name of ['billEscape','billDiscountEditable','billDiscountDirty','printCustomerBill'])vm.runInContext(fn(name),ctx);
+assert.equal(ctx.billDiscountDirty(),false);ctx.printCustomerBill();assert.match(printed,/฿100.00/);assert.match(printed,/-฿10.00/);assert.match(printed,/฿90.00/);assert.match(printed,/สมาชิก 10%/);assert.ok(!printed.includes('ยกเลิก'));
+fields.billDiscountValue.value='20';assert.equal(ctx.billDiscountDirty(),true);printed='';ctx.printCustomerBill();assert.equal(printed,'');assert.match(warning,/บันทึก/);
+for(const payment_status of ['paid','verified','pending_review','waiting_transfer'])assert.equal(ctx.billDiscountEditable({session_status:'open',payment_status}),false);
+assert.equal(ctx.billEscape('<script>"'), '&lt;script&gt;&quot;');
+assert.match(src,/!force && billDiscountDirty\(\)/);assert.match(src,/staff_close_bill_snapshot/);
+console.log('PASS: receipt gross/discount/net, excluded items, unsaved draft blocks printing, paid states and escaping.');
