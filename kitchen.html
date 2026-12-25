@@ -182,6 +182,7 @@
                         o.displayTitle = 'โต๊ะ ' + (o.restaurant_tables ? o.restaurant_tables.table_name : '-');
                         o.badgeHtml = '<span class="source-badge" style="color:#b388ff; border:1px solid #b388ff;">🟣 Dine-in</span>';
                         o.unified_status = o.order_status;
+                        o._storedItems = o.items;
                         let items = typeof o.items === 'string' ? JSON.parse(o.items) : o.items;
                         if (!Array.isArray(items)) items = items && typeof items === 'object' ? Object.values(items) : [];
                         o.items = items.map(item => ({ ...item, status:item.status || 'pending' }));
@@ -197,6 +198,7 @@
                         o.displayTitle = `กลับบ้าน • ${q}`;
                         o.badgeHtml = `<span class="source-badge" style="color:#69f0ae; border:1px solid #69f0ae;">🟢 Takeaway [${ref}]</span>`;
                         o.unified_status = 'preparing';
+                        o._storedItems = o.items;
                         let items = typeof o.items === 'string' ? JSON.parse(o.items) : o.items;
                         if (!Array.isArray(items)) items = items && typeof items === 'object' ? Object.values(items) : [];
                         o.items = items.map(item => {
@@ -460,10 +462,11 @@
             const allRejected = normalizedItems.length > 0 && rejectedCount === normalizedItems.length;
 
             if (order.source === 'dine_in') {
-                const nextDbStatus = allActionableDone ? 'ready' : 'preparing';
+                const nextDbStatus = allRejected ? 'cancelled' : (allActionableDone ? 'ready' : 'preparing');
                 const { error } = await supabaseClient.from('table_orders')
                     .update({ items:normalizedItems, order_status:nextDbStatus })
-                    .eq('id', order.id);
+                    .eq('id', order.id).eq('vendor_id',VENDOR_ID)
+                    .eq('items',JSON.stringify(order._storedItems || order.items)).select('id').single();
                 if (error) throw error;
                 order.items = normalizedItems;
                 order.unified_status = nextDbStatus === 'ready' ? 'ready' : 'preparing';
@@ -604,3 +607,4 @@
     </script>
 </body>
 </html>
+

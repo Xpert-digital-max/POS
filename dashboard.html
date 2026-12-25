@@ -628,6 +628,7 @@
 
         <!-- 3. หน้าตั้งค่า -->
         <div id="settings" class="tab-content">
+<div id="npxPrinterSettings" class="card" style="padding:20px;background:white;border:1px solid #ddd;border-radius:10px;margin:16px 0;"></div>
 
             <!-- ====== ศูนย์ผู้แนะนำ Affiliate ====== -->
             <div class="card" style="border-left: 4px solid #ff9800; background: #fff8e1;">
@@ -5552,5 +5553,8 @@ async function NPX_RESOLUTION_BRANCH(id){return await getOrderBranchNameForNotif
 async function npxReloadOrders(){await loadOrders();}
 
 </script>
+<script src="printer-client.js"></script>
+<script>NPXPrinting.mountSettings(document.getElementById("npxPrinterSettings"),()=>({vendorId:vendorData && vendorData.id,client:supabaseClient}));</script>
 </body>
 </html>
+

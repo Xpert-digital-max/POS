@@ -811,11 +811,12 @@
                         let optStr = item.option ? `<br><small style="color:#00BCD4;">👉 ${item.option}</small>` : ''; 
                         let noteStr = item.note ? `<br><small style="color:#ff4d4f;">📝 ${item.note}</small>` : ''; 
                         let itemStatusBadge = ''; 
-                        if (order.order_status === 'cancelled') { itemStatusBadge = '<span style="color: #c62828; font-size: 11px;">❌ ยกเลิก</span>'; } 
+                        const itemCancelled = ['cancelled','rejected','canceled'].includes(String(order.order_status || '').toLowerCase()) || ['cancelled','rejected','canceled'].includes(String(item.status || '').toLowerCase());
+                        if (itemCancelled) { itemStatusBadge = '<span style="color: #c62828; font-size: 11px;">❌ ยกเลิก</span>'; } 
                         else { if (!item.status || item.status === 'new') itemStatusBadge = '<span style="color: #888; font-size: 11px;">🕒 รอรับ</span>'; else if (item.status === 'preparing') itemStatusBadge = '<span style="color: #FF9800; font-size: 11px;">🔥 กำลังทำ</span>'; else if (item.status === 'served') itemStatusBadge = '<span style="color: #06C755; font-size: 11px;">✅ เสร็จแล้ว</span>'; } 
-                        const itemStyle = order.order_status === 'cancelled' ? 'text-decoration: line-through; color: #aaa;' : ''; 
+                        const itemStyle = itemCancelled ? 'text-decoration: line-through; color: #aaa;' : ''; 
                         itemsHtml += `<div style="display: flex; justify-content: space-between; align-items:flex-start; margin-bottom: 8px; font-size: 14px; ${itemStyle}; border-bottom: 1px dashed #eee; padding-bottom: 8px;"><div style="flex: 1;"><b>${item.qty}x</b> ${item.name} ${optStr} ${noteStr}</div><div style="text-align: right;"><div style="font-weight: bold; color: #333;">฿${item.price * item.qty}</div><div>${itemStatusBadge}</div></div></div>`; 
-                        if (order.order_status !== 'cancelled') { totalAmount += (item.price * item.qty); } 
+                        if (!itemCancelled) { totalAmount += (item.price * item.qty); } 
                     }); 
                     let orderStatusMain = order.order_status === 'cancelled' ? '<span style="color: #c62828; font-weight: bold;">❌ ออเดอร์นี้ถูกยกเลิก</span>' : ''; 
                     html += `<div style="border: 1px solid #e0e0e0; border-radius: 12px; padding: 15px; margin-bottom: 15px; background: #fff; box-shadow: 0 2px 4px rgba(0,0,0,0.02);"><div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 12px;"><span style="font-size: 13px; color: #888; font-weight: bold;">เวลาสั่ง: ${timeStr}</span>${orderStatusMain}</div>${itemsHtml}</div>`; 
@@ -1275,6 +1276,7 @@
             } else {
                 cart.push({
                     id: currentModalItem.id,
+                    category_id: currentModalItem.category_id || null,
                     name: currentModalItem.name,
                     price: parseFloat(currentModalItem.price),
                     qty: currentModalQty,
@@ -1479,3 +1481,4 @@
     </script>
 </body>
 </html>
+

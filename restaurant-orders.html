@@ -120,6 +120,11 @@
         <div style="font-size: 14px;" id="loginInfo">รอการเชื่อมต่อ...</div>
     </div>
 
+<div class="no-print" style="padding:12px;background:#fff8e1;border:1px solid #ffe082;border-radius:8px;margin:10px 20px;">
+<div id="npxPrintStatus" role="status">พิมพ์ตรง: ตั้งค่าและเปิด NPX Print Bridge บนคอม Windows ก่อนใช้งาน</div>
+<button type="button" onclick="document.getElementById('npxPrinterPanel').open=!document.getElementById('npxPrinterPanel').open">⚙ ตั้งค่าเครื่องพิมพ์</button>
+<button type="button" onclick="retryAutomaticKitchenPrint()">ลองส่งบิลที่ยังไม่สำเร็จอีกครั้ง</button>
+<details id="npxPrinterPanel"><summary>เครื่องครัว LAN / แคชเชียร์ USB</summary><div id="npxPrinterSettings" class="card" style="padding:20px;background:white;border:1px solid #ddd;border-radius:10px;margin:16px 0;"></div></details></div>
     <div class="container no-print">
         <!-- Table Board -->
         <div class="table-board">
@@ -218,6 +223,27 @@
         let audioContext = null;
         let staffBranchId = null;
         let isAutoPrint = localStorage.getItem('auto_print_kitchen') === 'true';
+        const npxPrintingOrders = new Set();
+        const npxPrintErrors = new Set();
+        function queueAutomaticKitchenPrint(order) {
+            if (!isAutoPrint || printedOrderIds.includes(order.id) || npxPrintingOrders.has(order.id) || npxPrintErrors.has(order.id)) return;
+            npxPrintingOrders.add(order.id);
+            Promise.resolve().then(() => NPXPrinting.printOrder(order, {
+                vendorId:VENDOR_ID, branchId:order.branch_id || staffBranchId, client:supabaseClient
+            })).then(() => {
+                const stored = JSON.parse(localStorage.getItem('printed_orders') || '[]');
+                printedOrderIds = [...new Set([...stored,...printedOrderIds,order.id])].slice(-500);
+                localStorage.setItem('printed_orders',JSON.stringify(printedOrderIds));
+                document.getElementById('npxPrintStatus').textContent = 'ส่งบิล '+(order.reference_no || order.displayTitle || '')+' ไปเครื่องพิมพ์แล้ว';
+            }).catch(err => {
+                npxPrintErrors.add(order.id);
+                document.getElementById('npxPrintStatus').textContent = 'พิมพ์อัตโนมัติไม่สำเร็จ: '+err.message+' — ตรวจเครื่องก่อนกดพิมพ์ใหม่';
+            }).finally(() => npxPrintingOrders.delete(order.id));
+        }
+        function retryAutomaticKitchenPrint() {
+            npxPrintErrors.clear();
+            newOrders.forEach(queueAutomaticKitchenPrint);
+        }
 
         // =========================================================
         // TAKEAWAY ACK / ALARM V2
@@ -403,6 +429,7 @@
         function toggleAutoPrint() {
             isAutoPrint = document.getElementById('autoPrintToggle').checked;
             localStorage.setItem('auto_print_kitchen', isAutoPrint);
+            if (isAutoPrint) { npxPrintErrors.clear(); newOrders.forEach(queueAutomaticKitchenPrint); }
         }
 
         async function fetchData() {
@@ -495,6 +522,7 @@
                         o.badgeHtml = '<span style="background: #f3e5f5; color: #7b1fa2; padding: 3px 8px; border-radius: 12px; font-size: 11px; border: 1px solid #ce93d8;">🟣 Dine-in</span>';
                         o.unified_status = o.order_status;
 
+                        o._storedItems = o.items;
                         let items = typeof o.items === 'string' ? JSON.parse(o.items) : o.items;
                         if (!Array.isArray(items)) items = items && typeof items === 'object' ? Object.values(items) : [];
                         o.items = items.map(item => ({ ...item, status: item.status || 'pending' }));
@@ -513,6 +541,7 @@
                         o.unified_status = o.status;
                         o.shortRef = ref;
 
+                        o._storedItems = o.items;
                         let items = typeof o.items === 'string' ? JSON.parse(o.items) : o.items;
                         if (!Array.isArray(items)) items = items && typeof items === 'object' ? Object.values(items) : [];
                         o.items = items.map(item => ({ ...item, status: item.status || 'pending' }));
@@ -529,17 +558,13 @@
                     combinedOrders.forEach(order => {
                         if (!newOrders.find(o => o.id === order.id)) {
                             hasNewAlert = true;
-                            if (isAutoPrint && !printedOrderIds.includes(order.id)) {
-                                printKitchenTicket(encodeURIComponent(JSON.stringify(order)), false);
-                                printedOrderIds.push(order.id);
-                                if (printedOrderIds.length > 100) printedOrderIds.shift();
-                                localStorage.setItem('printed_orders', JSON.stringify(printedOrderIds));
-                            }
+
                         }
                     });
                     if (hasNewAlert) playAlertSound('order');
                 }
 
+                combinedOrders.forEach(queueAutomaticKitchenPrint);
                 newOrders = combinedOrders;
                 syncTakeawayAlarm();
 
@@ -883,10 +908,11 @@
             const allDone = accepted.length > 0 && accepted.every(i => ['done','served'].includes(String(i.status || '').toLowerCase()));
 
             if (order.source === 'dine_in') {
-                const nextStatus = allDone ? 'ready' : 'preparing';
+                const nextStatus = accepted.length === 0 ? 'cancelled' : (allDone ? 'ready' : 'preparing');
                 const { error } = await supabaseClient.from('table_orders')
                     .update({ items:nextItems, order_status:nextStatus })
-                    .eq('id',order.id);
+                    .eq('id',order.id).eq('vendor_id',VENDOR_ID)
+                    .eq('items', JSON.stringify(order._storedItems || order.items)).select('id').single();
                 if (error) throw error;
                 return;
             }
@@ -1118,8 +1144,14 @@
             } catch (err) { alert("อัปเดตไม่สำเร็จ กรุณาลองใหม่"); console.error(err); }
         }
 
-        function printKitchenTicket(encodedOrder, isCancel) {
+        async function printKitchenTicket(encodedOrder, isCancel) {
             const order = JSON.parse(decodeURIComponent(encodedOrder));
+            if (NPXPrinting.load(VENDOR_ID,order.branch_id || staffBranchId).enabled) {
+                try {
+                    await NPXPrinting.printOrder(order,{vendorId:VENDOR_ID,branchId:order.branch_id || staffBranchId,client:supabaseClient},{manual:true,isCancel});
+                } catch (err) { alert('ส่งพิมพ์ไม่สำเร็จ: '+err.message); }
+                return;
+            }
             const tableName = order.displayTitle || (order.restaurant_tables ? order.restaurant_tables.table_name : '-');
             const time = new Date(order.created_at).toLocaleTimeString('th-TH');
             
@@ -1201,7 +1233,7 @@
                 return;
             }
 
-            const { data: orders } = await supabaseClient.from('table_orders').select('*').eq('table_session_id', currentViewingSession.id).neq('order_status', 'cancelled');
+            const { data: orders } = await supabaseClient.from('table_orders').select('*').eq('table_session_id', currentViewingSession.id).not('order_status', 'in', '(cancelled,rejected,canceled)');
             currentTableOrders = orders || []; 
             
             let statusTxt = "กำลังทาน"; let statusColor = "#06C755";
@@ -1218,7 +1250,15 @@
             if (currentTableOrders.length > 0) {
                 currentTableOrders.forEach(order => {
                     const items = typeof order.items === 'string' ? JSON.parse(order.items) : order.items;
-                    items.forEach(item => { const rowTotal = item.price * item.qty; totalAmt += rowTotal; itemsHtml += `<div class="bill-row"><span>${item.qty}x ${item.name}</span><span>฿${rowTotal}</span></div>`; });
+                    items.forEach((item, itemIndex) => {
+                        if (['rejected','cancelled','canceled'].includes(String(item.status || '').toLowerCase())) return;
+                        const rowTotal = Number(item.price || 0) * Number(item.qty || 0);
+                        totalAmt += rowTotal;
+                        const canRemove = !['closed','cancelled'].includes(currentViewingSession.session_status) &&
+                            !['paid','verified'].includes(currentViewingSession.payment_status);
+                        itemsHtml += `<div class="bill-row"><span>${item.qty}x ${item.name}</span><span>฿${rowTotal}
+                            ${canRemove ? `<button type="button" onclick="removeBillItem('${order.id}',${itemIndex},this)" style="margin-left:8px;border:1px solid #ef9a9a;background:#ffebee;color:#c62828;border-radius:5px;padding:5px;cursor:pointer;">🗑 ลบ</button>` : ''}</span></div>`;
+                    });
                 });
             } else { 
                 itemsHtml = '<p style="color: #888; font-size: 13px;">ยังไม่มีการสั่งอาหาร</p>'; 
@@ -1234,6 +1274,32 @@
             `;
             
             renderModalActionButtons(totalAmt);
+        }
+
+        async function removeBillItem(orderId, itemIndex, button) {
+            const order = currentTableOrders.find(o => o.id === orderId);
+            if (!order || !currentViewingSession) return;
+            const items = normalizeOrderItemsForStatus(order);
+            const item = items[itemIndex];
+            if (!item || ['rejected','cancelled','canceled'].includes(String(item.status || '').toLowerCase())) return;
+            const reason = prompt('เหตุผลที่ลบ ' + item.name + ' ออกจากบิล', 'ลูกค้ายกเลิก');
+            if (reason === null || !reason.trim()) return;
+            try {
+                button.disabled = true;
+                items[itemIndex] = { ...item, status:'rejected', reject_reason:reason.trim() };
+                const hasItems = items.some(i => !['rejected','cancelled','canceled'].includes(String(i.status || '').toLowerCase()));
+                const { error } = await supabaseClient.from('table_orders')
+                    .update({ items, order_status:hasItems ? order.order_status : 'cancelled' })
+                    .eq('id',order.id).eq('vendor_id',VENDOR_ID)
+                    .eq('table_session_id',currentViewingSession.id)
+                    .eq('items',JSON.stringify(order.items)).select('id').single();
+                if (error) throw error;
+                await fetchData();
+                await refreshModalData();
+            } catch (err) {
+                alert('ลบรายการไม่สำเร็จ: ' + (err.message || err) + '\nกรุณาเปิดบิลใหม่เพื่อตรวจรายการล่าสุด');
+                button.disabled = false;
+            }
         }
 
         function getCurrentTableOrderUrl() {
@@ -1254,7 +1320,7 @@
             const actionDiv = document.getElementById('modalActionButtons');
             if (!currentViewingSession || !actionDiv) return;
 
-            const hasOrders = Array.isArray(currentTableOrders) && currentTableOrders.length > 0;
+            const hasOrders = Array.isArray(currentTableOrders) && currentTableOrders.some(o => normalizeOrderItemsForStatus(o).some(i => !['rejected','cancelled','canceled'].includes(String(i.status || '').toLowerCase())));
             const isOpen = String(currentViewingSession.session_status || '').toLowerCase() === 'open';
 
             const addOrderBtn = `<button onclick="openStaffTableOrderPage()" class="btn-large" style="background:#E8F5E9;color:#137333;border:1px solid #A5D6A7;flex:1;padding:12px;">🍽️ เพิ่มอาหารลงโต๊ะ</button>`;
@@ -1531,7 +1597,7 @@ window.addEventListener('load', function(){ setTimeout(function(){ try{ window.p
                 if (!Array.isArray(items)) items = [];
                 items.forEach(item => {
                     const st = String(item.status || '').toLowerCase();
-                    if (st === 'rejected') return;
+                    if (['rejected','cancelled','canceled'].includes(st)) return;
                     const qty = Number(item.qty || 1);
                     const price = Number(item.price || 0);
                     const sub = qty * price;
@@ -1543,7 +1609,7 @@ window.addEventListener('load', function(){ setTimeout(function(){ try{ window.p
                 });
             });
 
-            const finalTotal = Number(totalAmt || calcTotal || 0);
+            const finalTotal = calcTotal;
             const body = `
                 <div class="ticket80">
                     <div class="center big">ใบเรียกเก็บเงิน</div>
@@ -1634,5 +1700,8 @@ window.addEventListener('load', function(){ setTimeout(function(){ try{ window.p
         });
 
 </script>
+<script src="printer-client.js"></script>
+<script>NPXPrinting.mountSettings(document.getElementById("npxPrinterSettings"),()=>({vendorId:VENDOR_ID,branchId:staffBranchId,client:supabaseClient}));</script>
 </body>
 </html>
+

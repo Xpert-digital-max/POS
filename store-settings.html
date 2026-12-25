@@ -186,6 +186,7 @@
 
         <!-- Tab 4: Settings -->
         <div id="tab-settings" class="tab-content">
+<div id="npxPrinterSettings" class="card" style="padding:20px;background:white;border:1px solid #ddd;border-radius:10px;margin:16px 0;"></div>
             <h2>⚙️ ตั้งค่าร้านค้า และรหัสพนักงาน (PIN)</h2>
             <div class="card">
                 <div style="display: flex; gap: 30px; flex-wrap: wrap;">
@@ -626,5 +627,8 @@
         }
 
     </script>
+<script src="printer-client.js"></script>
+<script>NPXPrinting.mountSettings(document.getElementById("npxPrinterSettings"),()=>({vendorId:VENDOR_ID,client:supabaseClient}));</script>
 </body>
 </html>
+
