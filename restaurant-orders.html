@@ -484,16 +484,11 @@
                 const branchNameMap = {};
                 branchList.forEach(b => { branchNameMap[b.id] = b.branch_name || 'สาขา'; });
 
-                if (!staffBranchId) {
-                    const mainBranch =
-                        branchList.find(b => b.branch_name === 'สาขาหลัก') ||
-                        branchList[0] ||
-                        null;
-
-                    if (mainBranch) {
-                        staffBranchId = mainBranch.id;
-                    }
-                }
+                const mainBranch = branchList.find(b => b.branch_name === 'สาขาหลัก') || branchList[0] || null;
+                if (!staffBranchId && mainBranch) staffBranchId = mainBranch.id;
+                // Legacy tables have NULL branch_id. They belong to the main branch view,
+                // not every branch, and must remain accessible for existing checkout bills.
+                const includeLegacyTables = Boolean(mainBranch && staffBranchId === mainBranch.id);
 
                 if(staffBranchId && npxPrinterContextBranch!==staffBranchId) {
                     npxPrinterContextBranch=staffBranchId;
@@ -508,8 +503,13 @@
                     .eq('is_active', true)
                     .order('table_name');
 
-                if (staffBranchId) tableQuery = tableQuery.eq('branch_id', staffBranchId);
-                const { data: tbData } = await tableQuery;
+                if (staffBranchId) {
+                    tableQuery = includeLegacyTables
+                        ? tableQuery.or('branch_id.eq.'+staffBranchId+',branch_id.is.null')
+                        : tableQuery.eq('branch_id', staffBranchId);
+                }
+                const { data: tbData, error:tableError } = await tableQuery;
+                if(tableError)throw tableError;
                 tables = tbData || [];
 
                 let sessionQuery = supabaseClient
