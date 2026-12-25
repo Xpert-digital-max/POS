@@ -1,0 +1,1 @@
+{"name":"pos-discount-db-tests","private":true,"scripts":{"test":"node discount.test.cjs"},"dependencies":{"@electric-sql/pglite":"0.3.14"}}
