@@ -224,26 +224,56 @@
         let staffBranchId = null;
         let isAutoPrint = localStorage.getItem('auto_print_kitchen') === 'true';
         const npxPrintingOrders = new Set();
-        const npxPrintErrors = new Set();
+        const npxPrintErrors = new Map();
+        let npxLastPrintMessage = '';
+        let npxPrintFetchError = '';
+        let npxPrinterContextBranch = null;
+        function renderAutomaticPrintStatus() {
+            const el=document.getElementById('npxPrintStatus');if(!el)return;
+            const failures=Array.from(npxPrintErrors.values());
+            el.style.whiteSpace='pre-line';
+            el.style.color=failures.length || npxPrintFetchError ? '#b71c1c':'#333';
+            el.style.fontWeight=failures.length || npxPrintFetchError ? 'bold':'normal';
+            const mode=isAutoPrint?'เปิดพิมพ์อัตโนมัติ':'ปิดพิมพ์อัตโนมัติ';
+            const progress=npxPrintingOrders.size?' • กำลังส่ง '+npxPrintingOrders.size+' ออเดอร์':'';
+            el.textContent=mode+progress+'\n'+(npxPrintFetchError || (failures.length ?
+                'ส่งพิมพ์ไม่สำเร็จ '+failures.length+' ออเดอร์:\n'+failures.slice(0,3).map(e=>e.label+': '+e.message).join('\n')+
+                '\nแก้การตั้งค่าแล้วกด บันทึกเครื่องพิมพ์ หรือลองส่งบิลที่ยังไม่สำเร็จอีกครั้ง' :
+                npxLastPrintMessage || 'รอออเดอร์ใหม่ • ตัวช่วยบน Windows ต้องเปิดค้างไว้'));
+        }
         function queueAutomaticKitchenPrint(order) {
             if (!isAutoPrint || printedOrderIds.includes(order.id) || npxPrintingOrders.has(order.id) || npxPrintErrors.has(order.id)) return;
             npxPrintingOrders.add(order.id);
+            renderAutomaticPrintStatus();
             Promise.resolve().then(() => NPXPrinting.printOrder(order, {
                 vendorId:VENDOR_ID, branchId:order.branch_id || staffBranchId, client:supabaseClient
-            })).then(() => {
+            })).then(result => {
+                if(result?.status==='skipped') {
+                    npxLastPrintMessage='ออเดอร์ '+order.id+' ไม่มีรายการที่ต้องพิมพ์';return;
+                }
+                if(result?.status!=='sent')throw new Error('ตัวช่วยยังไม่ยืนยันรับงานพิมพ์');
+                npxPrintErrors.delete(order.id);
                 const stored = JSON.parse(localStorage.getItem('printed_orders') || '[]');
                 printedOrderIds = [...new Set([...stored,...printedOrderIds,order.id])].slice(-500);
                 localStorage.setItem('printed_orders',JSON.stringify(printedOrderIds));
-                document.getElementById('npxPrintStatus').textContent = 'ส่งบิล '+(order.reference_no || order.displayTitle || '')+' ไปเครื่องพิมพ์แล้ว';
+                npxLastPrintMessage = 'ส่งออเดอร์ '+(order.reference_no || order.id)+' '+(order.displayTitle || '')+' เข้าคิวเครื่องพิมพ์แล้ว — ตรวจรับกระดาษที่เครื่อง';
             }).catch(err => {
-                npxPrintErrors.add(order.id);
-                document.getElementById('npxPrintStatus').textContent = 'พิมพ์อัตโนมัติไม่สำเร็จ: '+err.message+' — ตรวจเครื่องก่อนกดพิมพ์ใหม่';
-            }).finally(() => npxPrintingOrders.delete(order.id));
+                npxPrintErrors.set(order.id,{branchId:order.branch_id || staffBranchId,
+                    label:(order.displayTitle || 'ออเดอร์')+' '+(order.reference_no || order.id),message:err.message || String(err)});
+            }).finally(() => {npxPrintingOrders.delete(order.id);renderAutomaticPrintStatus();});
         }
         function retryAutomaticKitchenPrint() {
             npxPrintErrors.clear();
             newOrders.forEach(queueAutomaticKitchenPrint);
+            renderAutomaticPrintStatus();
         }
+        window.addEventListener('npx-printer-settings-saved',event=>{
+            const detail=event.detail || {};
+            if(detail.vendorId!==VENDOR_ID)return;
+            for(const [id,error] of npxPrintErrors)if(String(error.branchId || '')===String(detail.branchId || ''))npxPrintErrors.delete(id);
+            newOrders.filter(o=>String(o.branch_id || staffBranchId || '')===String(detail.branchId || '')).forEach(queueAutomaticKitchenPrint);
+            renderAutomaticPrintStatus();
+        });
 
         // =========================================================
         // TAKEAWAY ACK / ALARM V2
@@ -430,6 +460,7 @@
             isAutoPrint = document.getElementById('autoPrintToggle').checked;
             localStorage.setItem('auto_print_kitchen', isAutoPrint);
             if (isAutoPrint) { npxPrintErrors.clear(); newOrders.forEach(queueAutomaticKitchenPrint); }
+            renderAutomaticPrintStatus();
         }
 
         async function fetchData() {
@@ -443,10 +474,10 @@
                 const { data: branchData, error: branchError } = await supabaseClient
                     .from('branches')
                     .select('id, branch_name')
-                    .eq('vendor_id', VENDOR_ID);
+                    .eq('merchant_id', VENDOR_ID);
 
                 if (branchError) {
-                    console.warn('[BRANCH LOAD]', branchError);
+                    throw new Error('โหลดสาขาไม่ได้: '+branchError.message);
                 }
 
                 const branchList = branchData || [];
@@ -462,6 +493,11 @@
                     if (mainBranch) {
                         staffBranchId = mainBranch.id;
                     }
+                }
+
+                if(staffBranchId && npxPrinterContextBranch!==staffBranchId) {
+                    npxPrinterContextBranch=staffBranchId;
+                    window.dispatchEvent(new CustomEvent('npx-printer-context',{detail:{vendorId:VENDOR_ID,branchId:staffBranchId}}));
                 }
 
                 // ข้อมูลโต๊ะ (ดึงเฉพาะที่ is_active = true)
@@ -483,7 +519,8 @@
                     .neq('session_status', 'closed')
                     .neq('session_status', 'cancelled');
 
-                const { data: sessData } = await sessionQuery;
+                const { data: sessData, error:sessError } = await sessionQuery;
+                if(sessError)throw sessError;
                 activeSessions = sessData || [];
 
                 // ข้อมูลออเดอร์ Dine-in และ Status ครัว
@@ -494,7 +531,8 @@
                     .in('order_status', ['new', 'preparing', 'ready'])
                     .order('created_at');
 
-                const { data: ordData } = await dineInQuery;
+                const { data: ordData, error:ordError } = await dineInQuery;
+                if(ordError)throw ordError;
 
                 // ข้อมูลออเดอร์ Takeaway / Prepaid
                 let prepaidQuery = supabaseClient
@@ -504,7 +542,8 @@
                     .in('status', ['pending', 'processing', 'ready']);
 
                 if (staffBranchId) prepaidQuery = prepaidQuery.eq('branch_id', staffBranchId);
-                const { data: preData } = await prepaidQuery;
+                const { data: preData, error:preError } = await prepaidQuery;
+                if(preError)throw preError;
 
                 // Mapping Layer
                 let combinedOrders = [];
@@ -564,8 +603,10 @@
                     if (hasNewAlert) playAlertSound('order');
                 }
 
-                combinedOrders.forEach(queueAutomaticKitchenPrint);
                 newOrders = combinedOrders;
+                npxPrintFetchError='';
+                combinedOrders.forEach(queueAutomaticKitchenPrint);
+                renderAutomaticPrintStatus();
                 syncTakeawayAlarm();
 
                 let reqQuery = supabaseClient
@@ -588,6 +629,8 @@
 
             } catch (err) {
                 console.error('Fetch Data Error:', err);
+                npxPrintFetchError='อ่านออเดอร์อัตโนมัติไม่สำเร็จ: '+(err.message || err);
+                renderAutomaticPrintStatus();
             }
         }
 
