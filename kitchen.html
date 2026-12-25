@@ -105,6 +105,30 @@
         let audioContext = null;
         let staffBranchId = null;
         let pendingReject = { orderId: null, itemIndex: null };
+        const kdsTerminalItem = item => ['rejected','cancelled','canceled'].includes(String(item.status || '').toLowerCase());
+        function isKdsLocked(order) {
+            if(order.source!=='dine_in')return false;
+            const session=order.table_sessions || {};
+            return ['closed','cancelled','canceled'].includes(session.session_status) ||
+                ['paid','verified','paid_cash','paid_transfer'].includes(session.payment_status);
+        }
+        function clearedKitchenIds() {
+            try{return new Set(JSON.parse(localStorage.getItem('npx_kds_cleared_v1:'+VENDOR_ID)||'[]'));}
+            catch(e){return new Set();}
+        }
+        function kitchenOrderVisible(order) {
+            return !clearedKitchenIds().has(order.id) && Array.isArray(order.items) && order.items.some(i=>!kdsTerminalItem(i));
+        }
+        function clearClosedKitchenOrder(orderId) {
+            const order=activeOrders.find(o=>o.id===orderId);
+            if(!order || !isKdsLocked(order))return alert('รายการนี้ยังไม่ปิดโต๊ะ กรุณาจัดการสถานะอาหารตามปกติ');
+            try{
+                const ids=clearedKitchenIds();ids.add(orderId);
+                localStorage.setItem('npx_kds_cleared_v1:'+VENDOR_ID,JSON.stringify([...ids]));
+                activeOrders=activeOrders.filter(o=>o.id!==orderId);renderOrders();
+            }catch(e){alert('บันทึกการล้างจอนี้ไม่สำเร็จ: '+e.message);}
+        }
+
 
         setInterval(() => {
             document.getElementById('clockDisplay').innerText = new Date().toLocaleTimeString('th-TH');
@@ -155,7 +179,7 @@
             try {
                 const { data: dineInData, error: errDineIn } = await supabaseClient
                     .from('table_orders')
-                    .select('*, restaurant_tables(table_name)')
+                    .select('*, restaurant_tables(table_name), table_sessions(session_status,payment_status)')
                     .eq('vendor_id', VENDOR_ID)
                     .in('order_status', ['new', 'preparing']);
                 if (errDineIn) console.error('[KDS DINE-IN FETCH]', errDineIn);
@@ -210,14 +234,15 @@
                     });
                 }
 
-                normalizedOrders.sort((a,b) => new Date(a.created_at) - new Date(b.created_at));
+                const visibleOrders=normalizedOrders.filter(kitchenOrderVisible);
+                visibleOrders.sort((a,b) => new Date(a.created_at) - new Date(b.created_at));
                 let hasNewOrder = false;
-                normalizedOrders.forEach(order => {
+                visibleOrders.forEach(order => {
                     if (!activeOrders.find(o => o.id === order.id)) hasNewOrder = true;
                 });
                 if (hasNewOrder) playAlertSound();
 
-                activeOrders = normalizedOrders;
+                activeOrders = visibleOrders;
                 renderOrders();
             } catch (err) {
                 console.error('[KDS FETCH ERROR]', err);
@@ -276,7 +301,7 @@
                     let iStatus = String(item.status || 'pending').toLowerCase();
                     if (['new','accepted','cooking','preparing'].includes(iStatus)) iStatus = 'pending';
 
-                    if (iStatus === 'rejected') rejectedCount++;
+                    if (kdsTerminalItem(item)) {rejectedCount++;return;}
                     else {
                         actionableCount++;
                         if (iStatus === 'done' || iStatus === 'served') doneCount++;
@@ -289,7 +314,9 @@
                         ? `<span class="item-note" style="margin-top:8px;">❌ ปฏิเสธ: ${item.reject_reason}</span>` : '';
 
                     let itemBtn = '';
-                    if (iStatus === 'pending') {
+                    if (isKdsLocked(order)) {
+                        itemBtn='<span style="color:#ffcc80">ปิดบิลแล้ว</span>';
+                    } else if (iStatus === 'pending') {
                         itemBtn = `
                             <div style="display:flex;gap:8px;flex-direction:column;min-width:105px;">
                                 <button onclick="updateItemStatus('${order.id}', ${index}, 'done')" class="item-action-btn btn-item-done" style="padding:10px 14px;">✅ เสร็จ</button>
@@ -317,14 +344,16 @@
                 const allActionableDone = actionableCount > 0 && doneCount === actionableCount;
                 const allRejected = items.length > 0 && rejectedCount === items.length;
 
-                if (allActionableDone) {
+                if (allActionableDone && !isKdsLocked(order)) {
                     updateOrderToReady(order.id, order.source);
                     return;
                 }
 
                 const cardClass = order.unified_status === 'new' ? 'status-new' : 'status-preparing';
                 let orderActionBtn = '';
-                if (actionableCount > 0 && doneCount < actionableCount) {
+                if (isKdsLocked(order)) {
+                    orderActionBtn = `<p style="color:#ffcc80;">โต๊ะปิดหรือรับเงินแล้ว ล้างออกจากจอนี้ได้โดยไม่แก้ยอดบิล</p><button onclick="clearClosedKitchenOrder('${order.id}')" class="btn-large btn-done">ปิดรายการ / ล้างจอนี้</button>`;
+                } else if (actionableCount > 0 && doneCount < actionableCount) {
                     orderActionBtn = `<button id="btn_${order.id}" onclick="updateAllItemsStatus('${order.id}', 'done', this)" class="btn-large btn-done">✅ เสร็จทั้งหมด</button>`;
                 }
 
@@ -386,7 +415,8 @@
 
             try {
                 const order = activeOrders.find(o => o.id === orderId);
-                let items = order.items;
+                if(!order)throw new Error('ไม่พบออเดอร์');
+                let items = order.items.map(i=>({...i}));
                 items[itemIndex].status = 'rejected';
                 items[itemIndex].reject_reason = reason;
 
@@ -441,6 +471,13 @@
         }
 
         async function saveItemUpdate(order, items) {
+            if(order.source==='dine_in') {
+                const {data:session,error}=await supabaseClient.from('table_sessions')
+                    .select('session_status,payment_status').eq('id',order.table_session_id).eq('vendor_id',VENDOR_ID).single();
+                if(error)throw error;
+                order.table_sessions=session;
+                if(isKdsLocked(order)) {renderOrders();return;}
+            }
             let actionableCount = 0;
             let doneCount = 0;
             let rejectedCount = 0;
@@ -449,7 +486,7 @@
                 let st = String(item.status || 'pending').toLowerCase();
                 if (['new','accepted','cooking','preparing'].includes(st)) st = 'pending';
 
-                if (st === 'rejected') rejectedCount++;
+                if (kdsTerminalItem(item)) rejectedCount++;
                 else {
                     actionableCount++;
                     if (st === 'done' || st === 'served') doneCount++;
@@ -502,7 +539,7 @@
 
                 const items = (order.items || []).map(item => {
                     const st = String(item.status || 'pending').toLowerCase();
-                    if (st === 'rejected') return { ...item };
+                    if (kdsTerminalItem(item)) return { ...item };
                     return { ...item, status:'done' };
                 });
 
