@@ -629,7 +629,8 @@
                     sess.session_status !== sessionData.session_status ||
                     sess.payment_status !== sessionData.payment_status ||
                     sess.payment_method !== sessionData.payment_method ||
-                    Number(sess.bill_amount || 0) !== Number(sessionData.bill_amount || 0);
+                    Number(sess.bill_amount || 0) !== Number(sessionData.bill_amount || 0) ||
+                    sess.discount_revision !== sessionData.discount_revision;
 
                 if (changed) {
                     sessionData = sess;
@@ -840,9 +841,16 @@
             sessionData = freshSession;
 
             const totalAmt = Number(sessionData.bill_amount || 0);
-            if (totalAmt <= 0) return alert("คุณยังไม่ได้สั่งอาหารครับ");
+            if (totalAmt <= 0) return alert(Number(sessionData.gross_amount || 0)>0 ? "บิลนี้ได้รับส่วนลดเต็มจำนวน กรุณาให้พนักงานยืนยันปิดบิลครับ" : "คุณยังไม่ได้สั่งอาหารครับ");
 
             document.getElementById('checkbillAmountDisplay').innerText = totalAmt.toFixed(2);
+            let discountInfo=document.getElementById('checkbillDiscountInfo');
+            if(!discountInfo) {
+                discountInfo=document.createElement('div');discountInfo.id='checkbillDiscountInfo';
+                document.getElementById('checkbillAmountDisplay').parentElement.after(discountInfo);
+            }
+            discountInfo.textContent=Number(sessionData.discount_amount || 0)>0 ?
+                'ยอดก่อนส่วนลด ฿'+Number(sessionData.gross_amount).toFixed(2)+' · ส่วนลด '+(sessionData.discount_category || '')+' ฿'+Number(sessionData.discount_amount).toFixed(2):'';
             document.getElementById('paymentSelectionModal').style.display = 'flex'; 
         } 
         
@@ -1324,7 +1332,7 @@
                     throw new Error(orderResult?.message || "ไม่สามารถสร้างออเดอร์ได้");
                 }
 
-                sessionData.bill_amount = Number(orderResult.bill_amount || sessionData.bill_amount || 0);
+                sessionData.bill_amount = Number(orderResult.bill_amount ?? sessionData.bill_amount ?? 0);
 
                 alert("🚀 ส่งออเดอร์เข้าครัวเรียบร้อยแล้ว!");
                 fetch(CONFIG.gasWebhookUrl, {

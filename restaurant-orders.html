@@ -1184,8 +1184,49 @@
             setTimeout(() => { window.print(); }, 200);
         }
 
+        function billEscape(value) {
+            return String(value ?? '').replace(/[&<>"']/g, c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+        }
+        function billDiscountEditable(session) {
+            return session && !['closed','cancelled'].includes(session.session_status) &&
+                !['paid','verified','pending_review','waiting_transfer'].includes(session.payment_status);
+        }
+        function billDiscountDirty() {
+            const s=currentViewingSession;
+            const value=document.getElementById('billDiscountValue');
+            return Boolean(s && value && (Number(value.value)!==Number(s.discount_value || 0) ||
+                document.getElementById('billDiscountType').value!==(s.discount_type || 'amount') ||
+                document.getElementById('billDiscountCategory').value!==(s.discount_category || '') ||
+                document.getElementById('billDiscountNote').value!==(s.discount_note || '')));
+        }
+        async function saveBillDiscount(clear=false) {
+            const session=currentViewingSession;
+            if (!billDiscountEditable(session)) return alert('บิลปิดแล้วหรืออยู่ระหว่างตรวจเงินโอน');
+            const value=clear?0:Number(document.getElementById('billDiscountValue').value);
+            const type=clear?'amount':document.getElementById('billDiscountType').value;
+            const category=clear?'':document.getElementById('billDiscountCategory').value.trim();
+            const note=clear?'':document.getElementById('billDiscountNote').value.trim();
+            if (!Number.isFinite(value) || value<0 || (type==='percent' && value>100) ||
+                (type==='amount' && value>Number(session.gross_amount ?? session.bill_amount)) || (value>0 && !category)) {
+                return alert('กรุณาระบุหมวด ส่วนลดต้องไม่เกินยอดบิล หรือ 100%');
+            }
+            const button=document.getElementById('saveBillDiscount');button.disabled=true;
+            try {
+                const {data,error}=await supabaseClient.rpc('staff_set_bill_discount',{
+                    p_session_id:session.id,p_vendor_id:VENDOR_ID,p_revision:session.discount_revision || 0,
+                    p_type:type,p_value:value,p_category:category,p_note:note
+                });
+                if(error)throw error;
+                if(!data || data.id!==session.id)throw new Error('ไม่สามารถบันทึกส่วนลดได้');
+                currentViewingSession=data;
+                await fetchData(); await refreshModalData(true);
+            } catch(e) {alert('บันทึกส่วนลดไม่สำเร็จ: '+e.message);}
+            finally {if(button.isConnected)button.disabled=false;}
+        }
+
         // ==================== Modal จัดการโต๊ะ ====================
         async function openTableModal(tableId) {
+            currentViewingSession = null;
             currentViewingTable = tables.find(t => t.id === tableId); 
             document.getElementById('tableModal').style.display = 'flex'; 
             await refreshModalData();
@@ -1197,8 +1238,8 @@
             currentViewingSession = null; 
         }
 
-        async function refreshModalData() {
-            if (!currentViewingTable) return;
+        async function refreshModalData(force=false) {
+            if (!currentViewingTable || (!force && billDiscountDirty())) return;
             document.getElementById('modalTableName').innerText = `โต๊ะ ${currentViewingTable.table_name}`;
             
             currentViewingSession = activeSessions.find(s => s.table_id === currentViewingTable.id);
@@ -1269,7 +1310,22 @@
                 <div style="max-height: 250px; overflow-y: auto; background: #fafafa; padding: 10px; border-radius: 8px; border: 1px solid #eee;">
                     ${itemsHtml}
                 </div>
-                <div class="bill-total"><span>ยอดรวมสุทธิ:</span><span>฿${totalAmt}</span></div>
+                <div class="bill-row"><span>ยอดก่อนส่วนลด:</span><span>฿${totalAmt.toFixed(2)}</span></div>
+                <div class="bill-row"><span>ส่วนลด ${billEscape(currentViewingSession.discount_category || '')}:</span><span>-฿${Number(currentViewingSession.discount_amount || 0).toFixed(2)}</span></div>
+                <div class="bill-total"><span>ยอดรวมสุทธิ:</span><span>฿${Number(currentViewingSession.bill_amount || 0).toFixed(2)}</span></div>
+                ${billDiscountEditable(currentViewingSession) && currentViewingSession.discount_revision !== undefined ? `
+                <fieldset style="border:1px solid #ddd;border-radius:8px;margin:12px 0;padding:12px;">
+                    <legend>ส่วนลดท้ายบิล</legend>
+                    <label>หมวดส่วนลด <select id="billDiscountCategory" style="width:100%;padding:8px;">
+                    <option value="">ไม่ระบุ</option>${Array.from(new Set(['โปรโมชั่น','สมาชิก','พนักงาน','อื่น ๆ',currentViewingSession.discount_category].filter(Boolean))).map(c=>`<option value="${billEscape(c)}" ${currentViewingSession.discount_category===c?'selected':''}>${billEscape(c)}</option>`).join('')}</select></label>
+                    <div style="display:flex;gap:8px;margin:8px 0;"><label>รูปแบบ <select id="billDiscountType"><option value="amount" ${currentViewingSession.discount_type==='amount'?'selected':''}>บาท</option><option value="percent" ${currentViewingSession.discount_type==='percent'?'selected':''}>เปอร์เซ็นต์</option></select></label>
+                    <label>จำนวนส่วนลด <input id="billDiscountValue" type="number" min="0" step="0.01" value="${Number(currentViewingSession.discount_value || 0)}" style="width:100px;padding:8px;"></label></div>
+                    <label>หมายเหตุ <input id="billDiscountNote" maxlength="300" value="${billEscape(currentViewingSession.discount_note || '')}" style="width:100%;padding:8px;box-sizing:border-box;"></label>
+                    <p style="font-size:12px;color:#666;">กดบันทึกส่วนลดก่อนพิมพ์บิลหรือรับชำระ</p>
+                    <button id="saveBillDiscount" onclick="saveBillDiscount()" style="padding:10px;background:#06C755;color:white;border:0;border-radius:6px;">บันทึกส่วนลด</button>
+                    <button onclick="saveBillDiscount(true)" style="padding:10px;">ล้างส่วนลด</button>
+                    <button onclick="if(confirm('ทิ้งค่าที่ยังไม่บันทึกและโหลดบิลล่าสุด?'))refreshModalData(true)" style="padding:10px;">โหลดบิลล่าสุด</button>
+                </fieldset>` : `<p style="font-size:12px;color:#888;">${currentViewingSession.discount_revision===undefined?'ส่วนลดยังไม่พร้อมใช้งาน กรุณาติดตั้งฐานข้อมูลก่อน':'บิลปิดแล้วหรืออยู่ระหว่างตรวจเงินโอน ไม่สามารถแก้ส่วนลดได้'}</p>`}
                 <div id="modalActionButtons" class="action-row"></div>
             `;
             
@@ -1426,6 +1482,7 @@
 
         async function forceCloseTable(method) {
             if (!currentViewingSession) return;
+            if (billDiscountDirty()) return alert('กรุณาบันทึกหรือล้างส่วนลดก่อนรับเงิน');
             const methodText = method === 'cash' ? 'เงินสด' : 'เงินโอน';
             const amount = Number(currentViewingSession.bill_amount || 0);
 
@@ -1435,6 +1492,16 @@
                 let success = false;
                 let lastError = null;
 
+                // New bills use a locked amount/revision snapshot. Never fall back if it fails.
+                if (currentViewingSession.discount_revision !== undefined) {
+                    const {data,error}=await supabaseClient.rpc('staff_close_bill_snapshot',{
+                        p_session_id:currentViewingSession.id,p_vendor_id:VENDOR_ID,
+                        p_revision:currentViewingSession.discount_revision,p_payment_method:method
+                    });
+                    if(error)throw error;
+                    if(!data?.success)throw new Error('ไม่สามารถปิดบิลได้');
+                    success=true;
+                } else {
                 // RPC ใหม่สำหรับ Staff โดยเฉพาะ
                 try {
                     const { data, error } = await supabaseClient.rpc('staff_close_table_session', {
@@ -1473,6 +1540,8 @@
 
                 if (!success) {
                     throw (lastError || new Error('ไม่สามารถปิดโต๊ะได้'));
+                }
+
                 }
 
                 // ปิด service request ที่ค้างของ session นี้ด้วย
@@ -1588,6 +1657,7 @@ window.addEventListener('load', function(){ setTimeout(function(){ try{ window.p
 
         function printCustomerBill(totalAmt) {
             if (!currentViewingTable || !currentViewingSession) return alert('ไม่พบข้อมูลโต๊ะ');
+            if (billDiscountDirty()) return alert('กรุณาบันทึกหรือล้างส่วนลดก่อนพิมพ์บิล');
 
             const rows = [];
             let calcTotal = 0;
@@ -1609,7 +1679,8 @@ window.addEventListener('load', function(){ setTimeout(function(){ try{ window.p
                 });
             });
 
-            const finalTotal = calcTotal;
+            const discountAmount=Number(currentViewingSession.discount_amount || 0);
+            const finalTotal=Number(currentViewingSession.bill_amount || 0);
             const body = `
                 <div class="ticket80">
                     <div class="center big">ใบเรียกเก็บเงิน</div>
@@ -1617,6 +1688,8 @@ window.addEventListener('load', function(){ setTimeout(function(){ try{ window.p
                     <div class="center">${new Date().toLocaleString('th-TH')}</div>
                     <div class="sep"></div>
                     ${rows.length ? rows.join('') : '<div class="center">ไม่มีรายการอาหาร</div>'}
+                    <div class="row80"><span>ยอดก่อนส่วนลด</span><span>฿${calcTotal.toFixed(2)}</span></div>
+                    ${discountAmount>0?`<div class="row80"><span>ส่วนลด ${billEscape(currentViewingSession.discount_category)}${currentViewingSession.discount_type==='percent'?' '+Number(currentViewingSession.discount_value)+'%':''}</span><span>-฿${discountAmount.toFixed(2)}</span></div>${currentViewingSession.discount_note?`<div>${billEscape(currentViewingSession.discount_note)}</div>`:''}`:''}
                     <div class="row80 total80"><span>ยอดรวมสุทธิ</span><span>฿${finalTotal.toFixed(2)}</span></div>
                     <div class="sep"></div>
                     <div class="center">ขอบคุณที่ใช้บริการ</div>
