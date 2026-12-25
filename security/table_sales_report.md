@@ -17,3 +17,13 @@ Checks:
 - Read-only production query as anon confirmed access to the existing reporting fields and the presence of undated closed bills. No customer/order/bill data was changed for report tests.
 
 DOM tests use fixtures; physical printing and a logged-in visual browser session were not exercised. The attempted browser download was unavailable; actual DOM rendering and interactions were checked with jsdom instead.
+
+## LINE group sharing and A4 / POS80 output
+
+Explicit buttons create A4 landscape detail output or a compact 80 mm report from the same loaded snapshot. POS80 uses the browser's print dialog and Windows printer driver; select the POS80 printer and 80 mm paper. No automatic kitchen job or Print Bridge state is changed.
+
+The LINE button uses LINE Social Plugins' documented custom Share link. It opens LINE recipient selection; the user chooses the group and confirms. This is sharing from the user's LINE account, not a bot/OA push to a stored group. Only a fixed public dashboard URL is shared alongside the compact summary, never the current URL's vendor ID, PIN, token, or query parameters. No message is sent by the application tests and opening the chooser is not treated as delivery confirmation. The provider may ask the user to log in. A copy button provides full summary text with a manual-copy fallback. Overlong Share URLs are rejected with a copy instruction instead of silently truncating totals.
+
+Primary reference: https://developers.line.biz/en/docs/line-social-plugins/install-guide/using-line-share-buttons/ (custom icons / URL and text sharing). This documented web sharing flow is used instead of mobile-only LINE URL schemes on Windows.
+
+Additional regression checks cover matching A4/POS80 amounts, thermal paper sizing, escaped labels, safe LINE URL encoding, long-URL handling, output button interactions, clipboard fallback, and disabling all outputs on an incomplete report. No physical A4/POS80 output or actual LINE group delivery was exercised by the agent.

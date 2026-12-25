@@ -7,9 +7,16 @@ const {JSDOM}=require('jsdom');const fs=require('node:fs'),assert=require('node:
  const client={from(table){let rows=data[table]||[];return{select(){return this;},eq(k,v){rows=rows.filter(x=>x[k]===v);return this;},gte(k,v){rows=rows.filter(x=>x[k]&&Date.parse(x[k])>=Date.parse(v));return this;},lt(k,v){rows=rows.filter(x=>x[k]&&Date.parse(x[k])<Date.parse(v));return this;},is(k,v){rows=rows.filter(x=>x[k]===v);return this;},not(k,op,v){const a=v.slice(1,-1).split(',');rows=rows.filter(x=>!a.includes(x[k]));return this;},in(k,a){rows=rows.filter(x=>a.includes(x[k]));return this;},order(){return this;},async range(a,b){return fail?{error:Error('offline')}:{data:rows.slice(a,b+1)};}};}};
  const app=w.NPXTableSales.mount(w.document.getElementById('host'),()=>({client,vendorId:'V',storeName:'DEMO'}));const settle=()=>new Promise(r=>setTimeout(r,30));await settle();
  const host=w.document.getElementById('host');assert.match(host.querySelector('[data-status]').textContent,/โหลดครบแล้ว/);assert.match(host.textContent,/฿90.00/);assert.match(host.textContent,/Food/);assert.match(host.textContent,/บิลเก่าไม่มีเวลาปิด 1 บิล/);
+ let printed=[],links=[];
+ w.open=()=>({document:{write:html=>printed.push(html),close(){}},focus(){},print(){}});
+ w.HTMLAnchorElement.prototype.click=function(){links.push(this.href);};
+ host.querySelector('[data-action="print"]').click();host.querySelector('[data-action="pos80"]').click();
+ assert.match(printed[0],/size:A4 landscape/);assert.match(printed[1],/size:80mm auto/);assert(printed.every(x=>x.includes('90.00')));
+ host.querySelector('[data-action="line"]').click();assert.equal(new URL(links[0]).origin,'https://social-plugins.line.me');assert(new URL(links[0]).searchParams.get('text').includes('90.00'));assert.match(host.querySelector('[data-status]').textContent,/ยังไม่ได้ยืนยัน/);
+ host.querySelector('[data-action="copy"]').click();await settle();assert(host.querySelector('[data-modal] textarea').value.includes('90.00'));host.querySelector('[data-close]').click();
  host.querySelector('[data-bill="S"]').click();assert.match(host.querySelector('[data-modal]').textContent,/BILL-S/);assert.match(host.querySelector('[data-modal]').textContent,/Food/);host.querySelector('[data-close]').click();
  host.querySelector('[data-search]').value='notfound';host.querySelector('[data-search]').dispatchEvent(new w.Event('input'));assert(!host.querySelector('[data-bill-table]').textContent.includes('T01'));
  host.querySelector('[data-field="branch"]').value='SUB';await app.refresh();assert(!host.textContent.includes('Food'));assert.match(host.querySelector('[data-status]').textContent,/โหลดครบแล้ว/);
- fail=true;await app.refresh();assert.match(host.querySelector('[data-status]').textContent,/offline/);assert(host.querySelector('[data-action="csv"]').disabled);assert.equal(host.querySelector('[data-results]').innerHTML,'');
- dom.window.close();console.log('PASS: actual DOM mounts/loads, details, search, branch filtering, undated warning and failed load disables export.');
+ fail=true;await app.refresh();assert.match(host.querySelector('[data-status]').textContent,/offline/);for(const name of ['csv','print','pos80','line','copy'])assert(host.querySelector('[data-action="'+name+'"]').disabled);assert.equal(host.querySelector('[data-results]').innerHTML,'');
+ dom.window.close();console.log('PASS: DOM report loading, A4/POS80 print actions, LINE chooser URL, copy fallback, details/search/branch and failed-load output protection.');
 })().catch(e=>{console.error(e);process.exit(1)});
