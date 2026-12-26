@@ -1,5 +1,5 @@
 // Caller identity is derived from an owner session or a server-verified cashier branch PIN.
-export function createSalesHandler({url,key,fetcher=fetch}) {
+export function createSalesHandler({url,key,fetcher=fetch,core=globalThis.NPXTableSalesCore,categories=globalThis.NPXSalesCategories}) {
  const uuid=v=>typeof v==='string'&&/^[a-f\d]{8}(-[a-f\d]{4}){3}-[a-f\d]{12}$/i.test(v);
  const origins=['https://xpert-digital-max.github.io'];
  return async request=>{
@@ -12,6 +12,22 @@ export function createSalesHandler({url,key,fetcher=fetch}) {
   const headers={'apikey':key,'Authorization':'Bearer '+key,'Content-Type':'application/json'};
   async function rest(table,params={},data){const endpoint=new URL(url+'/rest/v1/'+table);for(const [k,v]of Object.entries(params))endpoint.searchParams.set(k,v);const r=await fetcher(endpoint,{method:data===undefined?'GET':'POST',headers,body:data===undefined?undefined:JSON.stringify(data)});const v=await r.json();if(!r.ok)throw Object.assign(Error(v.message||'อ่าน/บันทึกข้อมูลไม่สำเร็จ'),{status:400});return v;}
   async function pages(table,params){const out=[];for(let offset=0;offset<50000;offset+=500){const rows=await rest(table,{...params,order:'id.asc',limit:'500',offset:String(offset)});out.push(...rows);if(rows.length<500)return out;}throw Error('ข้อมูลมากเกินไป กรุณาเลือกช่วงสั้นลง');}
+  async function posCategoryBaseline(vendor,branch,day,categoryId){
+   if(!core||!categories)throw Error('ระบบตรวจยอดหมวดสินค้ายังไม่พร้อม');const range=core.period(day,day);
+   const filter={vendor_id:'eq.'+vendor};
+   const [branches,tables,actual,reported,subs,mains,menu]=await Promise.all([
+    pages('branches',{merchant_id:'eq.'+vendor,select:'id,branch_name'}),pages('restaurant_tables',{...filter,select:'id,table_name,branch_id'}),
+    pages('table_sessions',{...filter,session_status:'eq.closed',closed_at:'gte.'+range.start,and:`(closed_at.lt.${range.end})`,select:'*'}),
+    pages('table_sessions',{...filter,session_status:'eq.closed',reporting_closed_at:'gte.'+range.start,and:`(reporting_closed_at.lt.${range.end})`,select:'*'}),
+    pages('categories',{...filter,select:'id,name,main_category_id'}),pages('main_categories',{...filter,select:'id,name'}),pages('menu_items',{...filter,select:'id,name,category_id'})]);
+   const category=subs.find(c=>c.id===categoryId);if(!category)throw Error('ไม่พบหมวดสินค้าของร้านนี้');
+   const data={branches,tables,sessions:[...new Map([...actual,...reported].map(s=>[s.id,s])).values()],range};const before=core.aggregate({...data,branchId:branch});const orders=[];
+   for(let i=0;i<before.bills.length;i+=50)orders.push(...await pages('table_orders',{...filter,table_session_id:'in.('+before.bills.slice(i,i+50).map(s=>s.id).join(',')+')',select:'id,table_session_id,items,order_status,subtotal,created_at'}));
+   const model=core.aggregate({...data,orders,branchId:branch});model.credits=[];
+   const group=categories.group(model,{categories:subs,mainCategories:mains,menuItems:menu});const rows=group.subs.filter(s=>s.id===categoryId);
+   const reconciliation_ready=!group.mismatchBills&&!group.mains.some(m=>m.id==='__unassigned'&&m.net>0);
+   return{reconciliation_ready,review_note:reconciliation_ready?'':'มีบิล POS ที่รายละเอียดหรือหมวดไม่ครบ ต้องตรวจสอบก่อนใช้ยอดรวมทั้งวัน',category_name:category.name,pos_net_cents:rows.reduce((n,r)=>n+r.net,0),pos_quantity:rows.reduce((n,r)=>n+r.qty,0)};
+  }
   try{
    const raw=await request.text();if(raw.length>350000)return json(413,{error:'REQUEST_TOO_LARGE'});const b=JSON.parse(raw);
    let vendor,lockedBranch=null,actor,isOwner=false;
@@ -29,9 +45,24 @@ export function createSalesHandler({url,key,fetcher=fetch}) {
    if(b.action==='ledger'){
     if(!/^\d{4}-\d{2}-\d{2}$/.test(b.from)||!/^\d{4}-\d{2}-\d{2}$/.test(b.to)||b.from>b.to||Date.parse(b.to)-Date.parse(b.from)>92*86400000)throw Error('ช่วงวันขายไม่ถูกต้อง');
     const filter={vendor_id:'eq.'+vendor,...(bid?{branch_id:'eq.'+bid}:{})};
-    const [receivables,closings]=await Promise.all([pages('table_receivables',{...filter,select:'*'}),pages('table_sales_closings',{...filter,business_day:'gte.'+b.from,'and':`(business_day.lte.${b.to})`,select:'*'})]);
+    const [receivables,closings,entries]=await Promise.all([pages('table_receivables',{...filter,select:'*'}),pages('table_sales_closings',{...filter,business_day:'gte.'+b.from,'and':`(business_day.lte.${b.to})`,select:'*'}),pages('table_daily_entries',{...filter,business_day:'gte.'+b.from,and:`(business_day.lte.${b.to})`,select:'*'})]);
     const payments=await pages('table_receivable_payments',{vendor_id:'eq.'+vendor,received_at:'gte.'+b.from+'T06:00:00+07:00','and':`(received_at.lt.${new Date(Date.parse(b.to+'T00:00:00Z')+86400000).toISOString().slice(0,10)}T06:00:00+07:00)`,select:'*'});
-    const allowed=new Set(receivables.map(r=>r.id));result={receivables,closings,payments:payments.filter(p=>allowed.has(p.receivable_id))};
+    const allowed=new Set(receivables.map(r=>r.id));result={entries:entries.map(({payload_hash,...e})=>e),receivables,closings,payments:payments.filter(p=>allowed.has(p.receivable_id))};
+   }else if(b.action==='manual_quote'){
+    if(!bid||!uuid(b.category_id))throw Error('เลือกสาขาและหมวดสินค้าก่อน');result=await posCategoryBaseline(vendor,bid,b.day,b.category_id);
+   }else if(b.action==='daily_save'){
+    if(!bid||!uuid(b.request_id)||(b.id&&!uuid(b.id))||(b.id&&!Number.isInteger(b.revision))||!b.entry||typeof b.entry!=='object'||!Number.isFinite(b.entry.amount))throw Error('ข้อมูลรายการรายวันไม่ถูกต้อง');
+    const entry={};for(const field of ['entry_kind','business_day','category_id','category_name','description','amount','manual_mode','quantity','unit','reference','payment_method','note','change_reason'])if(b.entry[field]!==undefined)entry[field]=b.entry[field];
+    if(entry.entry_kind==='manual_sale'){
+     if(!uuid(entry.category_id))throw Error('เลือกหมวดสินค้า');const quote=await posCategoryBaseline(vendor,bid,entry.business_day,entry.category_id);
+     if(!Number.isSafeInteger(b.expected_pos_net_cents)||b.expected_pos_net_cents!==quote.pos_net_cents)return json(409,{error:'ยอด POS เปลี่ยนแล้ว กรุณากดตรวจยอดก่อนยืนยันอีกครั้ง'});
+     if(entry.manual_mode==='daily_target'&&!quote.reconciliation_ready)throw Error(quote.review_note);
+     entry.pos_baseline=quote.pos_net_cents/100;entry.baseline_valid=quote.reconciliation_ready;entry.payment_method='cash';
+    }else if(entry.entry_kind!=='expense')throw Error('ประเภทข้อมูลไม่ถูกต้อง');
+    result=await rest('rpc/pos_save_daily_entry',{}, {p_vendor:vendor,p_branch:bid,p_id:b.id||null,p_revision:b.id?b.revision:null,p_entry:entry,p_actor:actor,p_request:b.request_id});
+   }else if(b.action==='daily_void'){
+    if(!bid||!uuid(b.id)||!Number.isInteger(b.revision))throw Error('ข้อมูลรายการไม่ถูกต้อง');
+    result=await rest('rpc/pos_void_daily_entry',{}, {p_vendor:vendor,p_branch:bid,p_id:b.id,p_revision:b.revision,p_reason:String(b.reason||''),p_actor:actor});
    }else if(b.action==='resolve'){
     if(!bid||!uuid(b.session_id)||!Number.isInteger(b.revision))throw Error('ข้อมูลบิลไม่ถูกต้อง');
     for(const field of ['debtor','contact','reason'])if(String(b[field]||'').length>500)throw Error('ข้อความยาวเกินไป');

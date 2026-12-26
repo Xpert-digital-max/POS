@@ -125,7 +125,7 @@
 <button type="button" onclick="document.getElementById('npxPrinterPanel').open=!document.getElementById('npxPrinterPanel').open">⚙ ตั้งค่าเครื่องพิมพ์</button>
 <button type="button" onclick="retryAutomaticKitchenPrint()">ลองส่งบิลที่ยังไม่สำเร็จอีกครั้ง</button>
 <details id="npxPrinterPanel"><summary>เครื่องครัว LAN / แคชเชียร์ USB</summary><div id="npxPrinterSettings" class="card" style="padding:20px;background:white;border:1px solid #ddd;border-radius:10px;margin:16px 0;"></div></details></div>
-    <details class="no-print" style="margin:12px 20px;padding:14px;background:#f8fafc;border:1px solid #ddd;border-radius:10px;" ontoggle="if(this.open)openCashierTableSales()"><summary style="cursor:pointer;font-weight:bold;">📊 Dashboard ยอดขายลงโต๊ะ</summary><div id="cashierTableSalesReport"></div></details>
+    <details class="no-print" style="margin:12px 20px;padding:14px;background:#f8fafc;border:1px solid #ddd;border-radius:10px;" ontoggle="if(this.open)openCashierTableSales()"><summary style="cursor:pointer;font-weight:bold;">📊 Dashboard ยอดขายลงโต๊ะ / รายจ่ายรายวัน</summary><div id="cashierTableSalesReport"></div></details>
     <div class="container no-print">
         <!-- Table Board -->
         <div class="table-board">
@@ -1836,9 +1836,10 @@ window.addEventListener('load', function(){ setTimeout(function(){ try{ window.p
 <script src="printer-client.js"></script>
 <script>NPXPrinting.mountSettings(document.getElementById("npxPrinterSettings"),()=>({vendorId:VENDOR_ID,branchId:staffBranchId,client:supabaseClient}));</script>
 <script src="table-sales-core.js?v=14"></script>
-<script src="sales-category-core.js?v=15"></script>
+<script src="sales-category-core.js?v=16"></script>
 <script src="report-share.js"></script>
-<script src="table-sales.js?v=15"></script>
+<script src="daily-accounting-core.js?v=16"></script>
+<script src="table-sales.js?v=16"></script>
 <script>
 let cashierTableSalesReport=null;
 async function openCashierTableSales(){
