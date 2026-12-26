@@ -11,7 +11,7 @@ const {JSDOM}=require('jsdom');const fs=require('node:fs'),assert=require('node:
  w.open=()=>({document:{write:html=>printed.push(html),close(){}},focus(){},print(){}});
  w.HTMLAnchorElement.prototype.click=function(){links.push(this.href);};
  host.querySelector('[data-action="print"]').click();host.querySelector('[data-action="pos80"]').click();
- assert.match(printed[0],/size:A4 landscape/);assert.match(printed[1],/size:80mm auto/);assert(printed.every(x=>x.includes('฿90')));
+ assert.match(printed[0],/size:A4 landscape/);assert.match(printed[1],/size:80mm 297mm/);assert(printed.every(x=>x.includes('฿90')));
  let shared;w.liff={isLoggedIn:()=>true,isApiAvailable:()=>true,shareTargetPicker:async messages=>{shared=messages;return{};}};host.querySelector('[data-action="line"]').click();await settle();assert(shared[0].text.includes('฿90'));assert.match(host.querySelector('[data-status]').textContent,/ส่งรายงานเรียบร้อย/);
  host.querySelector('[data-main]').value='FOOD';host.querySelector('[data-main]').dispatchEvent(new w.Event('change'));host.querySelector('[data-sub]').value='SOUP';host.querySelector('[data-sub]').dispatchEvent(new w.Event('change'));
  assert.match(host.querySelector('[data-scope]').textContent,/อาหาร \/ ต้ม/);
