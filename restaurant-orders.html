@@ -189,6 +189,7 @@
                 <button id="btnAcceptService" onclick="acceptServiceRequest()" style="background: #FF9800; color: white; border: none; padding: 8px 15px; border-radius: 6px; font-weight: bold; cursor: pointer;">รับทราบ / ไปที่โต๊ะ</button>
             </div>
 
+            <div id="timedServicePanel" hidden></div>
             <div id="modalBillArea">
                 <!-- เนื้อหาตรงนี้จะถูกสลับไปมาระหว่างบิลอาหาร หรือ ปุ่มเปิดโต๊ะใหม่ -->
             </div>
@@ -218,6 +219,7 @@
         
         let currentViewingTable = null;
         let currentViewingSession = null;
+        let serviceTimerController = null;
         let currentTableOrders = [];
         
         let pollingTimer = null;
@@ -673,7 +675,7 @@
                     else if (session.session_status === 'payment_pending') { cardClass = 'status-billing'; statusText = 'กำลังชำระเงิน'; } 
                     else { cardClass = 'status-dining'; statusText = '🍽️ กำลังทาน'; }
                 }
-                html += `<div class="table-card ${cardClass}" onclick="openTableModal('${table.id}')"><h3>${table.table_name}</h3><div class="table-status">${statusText}</div></div>`;
+                html += `<div class="table-card ${cardClass}" onclick="openTableModal('${table.id}')"><h3>${table.table_name}</h3><div class="table-status">${statusText}</div>${Number(session?.running_timer_count||0)>0?`<div style="color:#1d4ed8;font-weight:bold">⏱ กำลังจับเวลา ${Number(session.running_timer_count)} รายการ</div>`:''}</div>`;
             });
             container.innerHTML = html;
         }
@@ -852,7 +854,7 @@
                     const meta = getItemStatusMeta(st);
                     if (!meta.terminal) allFinished = false;
 
-                    const optStr = item.option ? `<div style="color:#00BCD4;font-size:12px;margin-top:4px;">👉 ${item.option}</div>` : '';
+                    const optStr = item.option ? `<div style="color:#00BCD4;font-size:12px;margin-top:4px;">👉 ${item.service_timer_id?billEscape(item.option):item.option}</div>` : '';
                     const customerNote = cleanSystemPaymentNote(item.note);
                     const noteStr = customerNote ? `<div style="color:#ff4d4f;font-size:12px;margin-top:4px;">📝 ${customerNote}</div>` : '';
                     const rejectStr = (st === 'rejected' && item.reject_reason)
@@ -1211,7 +1213,7 @@
                 itemsHtml += `
                 <div style="margin-bottom: 8px; border-bottom: 1px dotted #ccc; padding-bottom: 5px;">
                     <strong style="font-size: 18px;">[ ${item.qty} ] ${item.name}</strong>
-                    ${item.option ? `<div style="padding-left: 20px; font-size: 14px;">- ${item.option}</div>` : ''}
+                    ${item.option ? `<div style="padding-left: 20px; font-size: 14px;">- ${item.service_timer_id?billEscape(item.option):item.option}</div>` : ''}
                     ${item.note ? `<div style="padding-left: 20px; font-size: 14px; font-weight: bold;">** ${item.note}</div>` : ''}
                 </div>`;
             });
@@ -1280,6 +1282,11 @@
         }
 
         // ==================== Modal จัดการโต๊ะ ====================
+        function syncTimedServicePanel(){
+            if(!window.NPXTimedServices)return;
+            if(!serviceTimerController)serviceTimerController=NPXTimedServices.mount(document.getElementById('timedServicePanel'),()=>({url:CONFIG.supabaseUrl,key:CONFIG.supabaseKey,branchId:staffBranchId,cashierPin:JSON.parse(localStorage.getItem('staff_session')||'{}').pin,canChange:()=>!billDiscountDirty()}),async()=>{await fetchData();if(currentViewingTable)await refreshModalData(true);});
+            serviceTimerController.setSession(currentViewingSession?.id||null);
+        }
         async function openTableModal(tableId) {
             currentViewingSession = null;
             currentViewingTable = tables.find(t => t.id === tableId); 
@@ -1291,6 +1298,7 @@
             document.getElementById('tableModal').style.display = 'none'; 
             currentViewingTable = null; 
             currentViewingSession = null; 
+            serviceTimerController?.setSession(null);
         }
 
         async function refreshModalData(force=false) {
@@ -1298,6 +1306,7 @@
             document.getElementById('modalTableName').innerText = `โต๊ะ ${currentViewingTable.table_name}`;
             
             currentViewingSession = activeSessions.find(s => s.table_id === currentViewingTable.id);
+            syncTimedServicePanel();
             const req = serviceRequests.find(r => r.table_id === currentViewingTable.id);
             const reqArea = document.getElementById('modalServiceReqArea'); 
             const billArea = document.getElementById('modalBillArea');
@@ -1350,7 +1359,7 @@
                         if (['rejected','cancelled','canceled'].includes(String(item.status || '').toLowerCase())) return;
                         const rowTotal = Number(item.price || 0) * Number(item.qty || 0);
                         totalAmt += rowTotal;
-                        const canRemove = !['closed','cancelled'].includes(currentViewingSession.session_status) &&
+                        const canRemove = !item.service_timer_id && !['closed','cancelled'].includes(currentViewingSession.session_status) &&
                             !['paid','verified'].includes(currentViewingSession.payment_status);
                         itemsHtml += `<div class="bill-row"><span>${item.qty}x ${item.name}</span><span>฿${rowTotal}
                             ${canRemove ? `<button type="button" onclick="removeBillItem('${order.id}',${itemIndex},this)" style="margin-left:8px;border:1px solid #ef9a9a;background:#ffebee;color:#c62828;border-radius:5px;padding:5px;cursor:pointer;">🗑 ลบ</button>` : ''}</span></div>`;
@@ -1369,7 +1378,7 @@
                 ${currentViewingSession.percent_discount_eligible_amount!=null?`<div class="bill-row"><span>ยอดที่ลด % ได้:</span><span>฿${Number(currentViewingSession.percent_discount_eligible_amount).toFixed(2)}</span></div><div class="bill-row"><span>ยอดห้ามลด % (ลดเป็นบาทได้):</span><span>฿${Number(currentViewingSession.percent_discount_excluded_amount||0).toFixed(2)}</span></div>`:''}
                 <div class="bill-row"><span>ส่วนลด ${billEscape(currentViewingSession.discount_category || '')}:</span><span>-฿${Number(currentViewingSession.discount_amount || 0).toFixed(2)}</span></div>
                 <div class="bill-row"><span>ปัดยอดหลังลดขึ้น:</span><span>+฿${Number(currentViewingSession.rounding_adjustment || 0).toFixed(2)}</span></div>
-                <div class="bill-total"><span>ยอดรวมสุทธิ:</span><span>฿${Number(currentViewingSession.bill_amount || 0).toFixed(2)}</span></div>
+                <div class="bill-total"><span>ยอดรวมสุทธิ${Number(currentViewingSession.running_timer_count||0)>0?' (ยังไม่รวมเวลาที่รัน)':''}:</span><span>฿${Number(currentViewingSession.bill_amount || 0).toFixed(2)}</span></div>
                 ${billDiscountEditable(currentViewingSession) && currentViewingSession.discount_revision !== undefined ? `
                 <fieldset style="border:1px solid #ddd;border-radius:8px;margin:12px 0;padding:12px;">
                     <legend>ส่วนลดท้ายบิล</legend>
@@ -1446,7 +1455,7 @@
             let html = `<div style="display:flex;flex-direction:column;gap:10px;width:100%;">`;
             html += `<div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;">${addOrderBtn}${printQRBtn}${printBtn}`;
             if (!isOpen) html += cancelBillingBtn;
-            else if (!hasOrders) html += cancelOpenBtn;
+            else if (!hasOrders && !Number(currentViewingSession.running_timer_count||0)) html += cancelOpenBtn;
             html += `</div>`;
 
             if (hasOrders) {
@@ -1540,6 +1549,7 @@
 
         async function forceCloseTable(method) {
             if (!currentViewingSession) return;
+            if(Number(currentViewingSession.running_timer_count||0)>0)return alert('กดหยุดรายการจับเวลาทั้งหมดก่อนรับเงินและปิดโต๊ะ');
             if (billDiscountDirty()) return alert('กรุณาบันทึกหรือล้างส่วนลดก่อนรับเงิน');
             const methodText = method === 'cash' ? 'เงินสด' : 'เงินโอน';
             const amount = Number(currentViewingSession.bill_amount || 0);
@@ -1714,6 +1724,7 @@ window.addEventListener('load', function(){ setTimeout(function(){ try{ window.p
         }
 
         function printCustomerBill(totalAmt) {
+            if(Number(currentViewingSession?.running_timer_count||0)>0)return alert('กดหยุดบริการจับเวลาทั้งหมดก่อนพิมพ์บิลชำระเงิน');
             if (!currentViewingTable || !currentViewingSession) return alert('ไม่พบข้อมูลโต๊ะ');
             if (billDiscountDirty()) return alert('กรุณาบันทึกหรือล้างส่วนลดก่อนพิมพ์บิล');
 
@@ -1731,7 +1742,7 @@ window.addEventListener('load', function(){ setTimeout(function(){ try{ window.p
                     const sub = qty * price;
                     calcTotal += sub;
                     rows.push(`<div class="row80"><span>${qty}x ${item.name || ''}</span><span>฿${sub.toFixed(2)}</span></div>`);
-                    if (item.option) rows.push(`<div style="padding-left:4mm;font-size:11px;">↳ ${item.option}</div>`);
+                    if (item.option) rows.push(`<div style="padding-left:4mm;font-size:11px;">↳ ${item.service_timer_id?billEscape(item.option):item.option}</div>`);
                     const note = cleanSystemPaymentNote(item.note);
                     if (note) rows.push(`<div style="padding-left:4mm;font-size:11px;font-weight:bold;">* ${note}</div>`);
                 });
@@ -1835,6 +1846,7 @@ window.addEventListener('load', function(){ setTimeout(function(){ try{ window.p
 </script>
 <script src="printer-client.js"></script>
 <script>NPXPrinting.mountSettings(document.getElementById("npxPrinterSettings"),()=>({vendorId:VENDOR_ID,branchId:staffBranchId,client:supabaseClient}));</script>
+<script src="timed-services.js?v=17"></script>
 <script src="table-sales-core.js?v=14"></script>
 <script src="sales-category-core.js?v=16"></script>
 <script src="report-share.js"></script>

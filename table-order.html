@@ -388,7 +388,7 @@
 
     <script>
         const supabaseClient = window.supabase.createClient(CONFIG.supabaseUrl, CONFIG.supabaseKey); 
-        let tableToken = null; let tableData = null; let sessionData = null; let vendorData = null; let customerUid = null; let menuItems = []; let categories = []; let cart = []; let currentModalItem = null; let currentModalQty = 1; let pollingInterval = null; let currentServiceRequestId = null;
+        let tableToken = null; let tableData = null; let sessionData = null; let vendorData = null; let customerUid = null; let menuItems = []; let categories = []; let timedMainCategories = new Set(); let cart = []; let currentModalItem = null; let currentModalQty = 1; let pollingInterval = null; let currentServiceRequestId = null;
         let activeShareLiffId = '';
         let activeShareLiffSource = ''; 
 
@@ -630,7 +630,7 @@
                     sess.payment_status !== sessionData.payment_status ||
                     sess.payment_method !== sessionData.payment_method ||
                     Number(sess.bill_amount || 0) !== Number(sessionData.bill_amount || 0) ||
-                    sess.discount_revision !== sessionData.discount_revision;
+                    sess.discount_revision !== sessionData.discount_revision || Number(sess.running_timer_count||0)!==Number(sessionData.running_timer_count||0);
 
                 if (changed) {
                     sessionData = sess;
@@ -753,6 +753,7 @@
         }
 
         function renderUIBasedOnStatus() { 
+            let timingInfo=document.getElementById('runningTimerInfo');if(!timingInfo){timingInfo=document.createElement('p');timingInfo.id='runningTimerInfo';timingInfo.style.cssText='background:#eff6ff;color:#1d4ed8;padding:10px;text-align:center';document.getElementById('menuContainer').before(timingInfo);}timingInfo.textContent=Number(sessionData.running_timer_count||0)>0?'⏱ มีบริการจับเวลา '+sessionData.running_timer_count+' รายการ รอพนักงานหยุดก่อนชำระเงิน':'';timingInfo.hidden=!Number(sessionData.running_timer_count||0);
             const orderSec = document.getElementById('orderingSection'); const statusSec = document.getElementById('statusSection'); 
             const msgCard = document.getElementById('statusMessageCard'); const qrCard = document.getElementById('qrPaymentCard'); 
             const sStat = sessionData.session_status; const pStat = sessionData.payment_status; 
@@ -797,6 +798,7 @@
             } 
         } 
         
+        function timedBillEscape(value){return String(value??'').replace(/[&<>\"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','\"':'&quot;',"'":'&#39;'}[c]));}
         async function openOrderStatusModal(isSilent = false) { 
             if (!isSilent) document.getElementById('orderStatusModal').style.display = 'flex'; 
             if (!isSilent) document.getElementById('orderStatusContainer').innerHTML = '<p style="text-align: center; color: #888; padding: 20px;">กำลังโหลด...</p>'; 
@@ -809,7 +811,7 @@
                     const timeStr = new Date(order.created_at).toLocaleTimeString('th-TH', { hour: '2-digit', minute: '2-digit' }); 
                     let itemsHtml = ''; const items = typeof order.items === 'string' ? JSON.parse(order.items) : order.items; 
                     items.forEach(item => { 
-                        let optStr = item.option ? `<br><small style="color:#00BCD4;">👉 ${item.option}</small>` : ''; 
+                        let optStr = item.option ? `<br><small style="color:#00BCD4;">👉 ${item.service_timer_id?timedBillEscape(item.option):item.option}</small>` : ''; 
                         let noteStr = item.note ? `<br><small style="color:#ff4d4f;">📝 ${item.note}</small>` : ''; 
                         let itemStatusBadge = ''; 
                         const itemCancelled = ['cancelled','rejected','canceled'].includes(String(order.order_status || '').toLowerCase()) || ['cancelled','rejected','canceled'].includes(String(item.status || '').toLowerCase());
@@ -839,6 +841,7 @@
                 .single();
             if (freshSessionError || !freshSession) return alert("ไม่สามารถอ่านยอดบิลล่าสุดได้");
             sessionData = freshSession;
+            if(Number(sessionData.running_timer_count||0)>0)return alert('ยังมีบริการจับเวลาอยู่ กรุณาให้พนักงานกดหยุดและสรุปยอดก่อนเช็คบิลครับ');
 
             const totalAmt = Number(sessionData.bill_amount || 0);
             if (totalAmt <= 0) return alert(Number(sessionData.gross_amount || 0)>0 ? "บิลนี้ได้รับส่วนลดเต็มจำนวน กรุณาให้พนักงานยืนยันปิดบิลครับ" : "คุณยังไม่ได้สั่งอาหารครับ");
@@ -867,15 +870,16 @@
                 .single();
             if (freshSessionError || !freshSession) return alert("ไม่สามารถอ่านยอดบิลล่าสุดได้");
             sessionData = freshSession;
+            if(Number(sessionData.running_timer_count||0)>0)return alert('ยังมีบริการจับเวลาอยู่ กรุณาให้พนักงานกดหยุดและสรุปยอดก่อนเช็คบิลครับ');
 
             const finalAmount = Number(sessionData.bill_amount || 0);
             if (finalAmount <= 0) return alert("ยอดบิลไม่ถูกต้อง");
 
             if (method === 'cash') { 
-                await supabaseClient.from('table_sessions').update({ payment_method: 'cash', payment_status: 'cash_requested', session_status: 'payment_pending' }).eq('id', sessionData.id); 
+                const {error:paymentError}=await supabaseClient.from('table_sessions').update({ payment_method: 'cash', payment_status: 'cash_requested', session_status: 'payment_pending' }).eq('id', sessionData.id);if(paymentError)return alert(paymentError.message); 
                 sessionData.payment_method = 'cash'; sessionData.payment_status = 'cash_requested'; sessionData.session_status = 'payment_pending'; 
             } else if (method === 'transfer') { 
-                await supabaseClient.from('table_sessions').update({ payment_method: 'transfer', payment_status: 'unpaid', session_status: 'payment_pending' }).eq('id', sessionData.id); 
+                const {error:paymentError}=await supabaseClient.from('table_sessions').update({ payment_method: 'transfer', payment_status: 'unpaid', session_status: 'payment_pending' }).eq('id', sessionData.id);if(paymentError)return alert(paymentError.message); 
                 sessionData.payment_method = 'transfer'; sessionData.payment_status = 'unpaid'; sessionData.session_status = 'payment_pending'; 
                 syncTransferPaymentUI(); 
             } 
@@ -903,9 +907,10 @@
             btn.innerText = "กำลังตรวจสอบสลิป ⏳";
             btn.disabled = true;
 
-            await supabaseClient.from('table_sessions')
+            const {error:timerPaymentError}=await supabaseClient.from('table_sessions')
                 .update({ payment_status: 'waiting_transfer' })
                 .eq('id', sessionData.id);
+            if(timerPaymentError){btn.disabled=false;btn.innerText='✅ ส่งสลิปโอนเงิน';return alert(timerPaymentError.message);}
             sessionData.payment_status = 'waiting_transfer';
 
             try { 
@@ -995,6 +1000,7 @@
         } 
 
         async function loadMenu() { 
+            const {data:timedMains,error:timedError}=await supabaseClient.from('main_categories').select('id,timed_service').eq('vendor_id',vendorData.id);if(timedError)throw timedError;timedMainCategories=new Set((timedMains||[]).filter(m=>m.timed_service).map(m=>m.id));
             const { data: catData } = await supabaseClient.from('categories').select('*').eq('vendor_id', vendorData.id).order('created_at', { ascending: true }); categories = catData || []; 
             const { data: menuData } = await supabaseClient.from('menu_items').select('*').eq('vendor_id', vendorData.id).eq('is_available', true).order('created_at', { ascending: false }); menuItems = menuData || []; 
             renderCategoryTabs(); renderMenu('all'); 
@@ -1247,6 +1253,7 @@
         }
 
         function openOptionModal(itemObj) {
+            if(timedMainCategories.has(categories.find(c=>c.id===itemObj.category_id)?.main_category_id))return alert('บริการนี้คิดตามเวลา กรุณาให้พนักงานเลือกรายการ ใส่เวลาเริ่ม และกดหยุดก่อนเช็คบิลครับ');
             currentModalItem = itemObj;
             currentModalQty = 1;
 
@@ -1304,7 +1311,7 @@
         function updateCartBadge() { const badge = document.getElementById('cartCountBadge'); if (cart.length > 0) { let totalQty = cart.reduce((sum, item) => sum + item.qty, 0); badge.innerText = totalQty; badge.style.display = 'flex'; } else { badge.style.display = 'none'; } } 
         function openCartModal() { 
             if (cart.length === 0) return alert("ตะกร้าของคุณว่างเปล่า"); const container = document.getElementById('cartItemsContainer'); let html = ''; let total = 0; 
-            cart.forEach((item, index) => { const itemTotal = item.price * item.qty; total += itemTotal; let optHtml = item.option ? `<br><small style="color:#00BCD4;">👉 ${item.option}</small>` : ''; let noteHtml = item.note ? `<br><small style="color:#ff4d4f;">📝 ${item.note}</small>` : ''; html += `<div class="cart-item"><div style="flex:1;"><strong style="color: #333;">${item.name}</strong>${optHtml} ${noteHtml}<div style="color: #E91E63; margin-top: 4px;">฿${itemTotal}</div></div><div class="qty-control"><button onclick="updateCartItemQty(${index}, -1)" class="qty-btn">-</button><span>${item.qty}</span><button onclick="updateCartItemQty(${index}, 1)" class="qty-btn">+</button></div></div>`; }); 
+            cart.forEach((item, index) => { const itemTotal = item.price * item.qty; total += itemTotal; let optHtml = item.option ? `<br><small style="color:#00BCD4;">👉 ${item.service_timer_id?timedBillEscape(item.option):item.option}</small>` : ''; let noteHtml = item.note ? `<br><small style="color:#ff4d4f;">📝 ${item.note}</small>` : ''; html += `<div class="cart-item"><div style="flex:1;"><strong style="color: #333;">${item.name}</strong>${optHtml} ${noteHtml}<div style="color: #E91E63; margin-top: 4px;">฿${itemTotal}</div></div><div class="qty-control"><button onclick="updateCartItemQty(${index}, -1)" class="qty-btn">-</button><span>${item.qty}</span><button onclick="updateCartItemQty(${index}, 1)" class="qty-btn">+</button></div></div>`; }); 
             container.innerHTML = html; document.getElementById('cartTotalDisplay').innerText = `฿${total}`; document.getElementById('cartModal').style.display = 'flex'; 
         } 
         

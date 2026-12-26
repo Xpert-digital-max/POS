@@ -34,6 +34,9 @@ export function createCatalogHandler({url,key,fetcher=fetch}) {
     else{await own('main_categories',body.id);result=await rest('main_categories',{id:'eq.'+body.id,vendor_id:'eq.'+vendorId},'PATCH',{name});}
    }else if(body.action==='delete_main'){
     await own('main_categories',body.id);result=await rest('main_categories',{id:'eq.'+body.id,vendor_id:'eq.'+vendorId},'DELETE');
+   }else if(body.action==='set_timed_category'){
+    if(!uuid(body.id)||typeof body.enabled!=='boolean'||typeof body.expected!=='boolean')return json(400,{error:'ข้อมูลหมวดจับเวลาไม่ถูกต้อง'});
+    result=await rest('rpc/owner_set_timed_main_category',{},'POST',{p_vendor:vendorId,p_id:body.id,p_enabled:body.enabled,p_expected:body.expected});
    }else if(body.action==='set_percent_rule'){
     if(!uuid(body.id)||!['item','category'].includes(body.target)||typeof body.allowed!=='boolean'||typeof body.expected!=='boolean')return json(400,{error:'ข้อมูลสิทธิ์ส่วนลดไม่ถูกต้อง'});
     result=await rest('rpc/owner_set_percent_discount_rule',{},'POST',{p_vendor:vendorId,p_target:body.target,p_id:body.id,p_allowed:body.allowed,p_expected:body.expected});

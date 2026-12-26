@@ -48,6 +48,17 @@ export function createSalesHandler({url,key,fetcher=fetch,core=globalThis.NPXTab
     const [receivables,closings,entries]=await Promise.all([pages('table_receivables',{...filter,select:'*'}),pages('table_sales_closings',{...filter,business_day:'gte.'+b.from,'and':`(business_day.lte.${b.to})`,select:'*'}),pages('table_daily_entries',{...filter,business_day:'gte.'+b.from,and:`(business_day.lte.${b.to})`,select:'*'})]);
     const payments=await pages('table_receivable_payments',{vendor_id:'eq.'+vendor,received_at:'gte.'+b.from+'T06:00:00+07:00','and':`(received_at.lt.${new Date(Date.parse(b.to+'T00:00:00Z')+86400000).toISOString().slice(0,10)}T06:00:00+07:00)`,select:'*'});
     const allowed=new Set(receivables.map(r=>r.id));result={entries:entries.map(({payload_hash,...e})=>e),receivables,closings,payments:payments.filter(p=>allowed.has(p.receivable_id))};
+   }else if(['service_timers','timer_start','timer_stop','timer_cancel'].includes(b.action)){
+    if(!bid||!uuid(b.session_id))throw Error('เลือกสาขาและบิลก่อนจัดการเวลา');
+    const args={p_vendor:vendor,p_branch:bid,p_session:b.session_id};
+    if(b.action==='service_timers')result=await rest('rpc/pos_get_service_timers',{},args);
+    else if(b.action==='timer_start'){
+     if(!uuid(b.item_id)||!uuid(b.request_id)||typeof b.started_at!=='string'||!Number.isFinite(Date.parse(b.started_at))||String(b.label||'').length>100)throw Error('ตรวจรายการและเวลาเริ่ม');
+     result=await rest('rpc/pos_start_service_timer',{}, {...args,p_item:b.item_id,p_started:b.started_at,p_label:String(b.label||''),p_actor:actor,p_request:b.request_id});
+    }else{
+     if(!uuid(b.timer_id))throw Error('รหัสรายการจับเวลาไม่ถูกต้อง');
+     result=await rest(b.action==='timer_stop'?'rpc/pos_stop_service_timer':'rpc/pos_cancel_service_timer',{}, {...args,p_timer:b.timer_id,p_actor:actor,...(b.action==='timer_cancel'?{p_reason:String(b.reason||'')}:{} )});
+    }
    }else if(b.action==='manual_quote'){
     if(!bid||!uuid(b.category_id))throw Error('เลือกสาขาและหมวดสินค้าก่อน');result=await posCategoryBaseline(vendor,bid,b.day,b.category_id);
    }else if(b.action==='daily_save'){

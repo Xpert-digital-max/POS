@@ -1,0 +1,35 @@
+'use strict';
+const test=require('node:test'),assert=require('node:assert/strict'),fs=require('node:fs'),path=require('node:path');
+const C=require('../timed-services.js');
+const source=fs.readFileSync(path.join(__dirname,'../functions/sales-admin/handler.js'),'utf8');
+const modulePromise=import('data:text/javascript;base64,'+Buffer.from(source).toString('base64'));
+const id=n=>`00000000-0000-4000-8000-${String(n).padStart(12,'0')}`;
+const req=b=>new Request('https://pos.test',{method:'POST',headers:{Origin:'https://xpert-digital-max.github.io'},body:JSON.stringify(b)});
+test('hourly service ceiling, minimum hour and entered Bangkok date/time',()=>{
+ const start='2026-12-26T03:00:00Z';
+ for(const [seconds,hours]of [[0,1],[3599,1],[3600,1],[3601,2],[4200,2],[7200,2],[7201,3]])assert.deepEqual(C.estimate(start,Date.parse(start)+seconds*1000,120),{seconds,hours,amount:120*hours});
+ assert.equal(C.localValue(start),'2026-12-26T10:00');assert.equal(C.startInstant('2026-12-26T10:00'),start.replace('00Z','00.000Z'));assert.throws(()=>C.startInstant('bad'));
+});
+test('timer endpoints derive merchant, branch, actor and price from verified server context',async()=>{
+ const{createSalesHandler}=await modulePromise;const calls=[];
+ const h=createSalesHandler({url:'https://db.test',key:'SERVER',fetcher:async(url,o)=>{const u=new URL(url);if(u.pathname.endsWith('/branches'))return Response.json([{id:id(1),merchant_id:'OWNED',cashier_pin:'2468'}]);calls.push({path:u.pathname,args:JSON.parse(o.body)});return Response.json({state:'running'});}});
+ const base={branch_id:id(1),pin:'2468',session_id:id(2),vendor_id:'FOREIGN',hourly_rate:1,actor:'admin'};
+ for(const action of ['service_timers','timer_start','timer_stop','timer_cancel']){
+  const r=await h(req({...base,action,item_id:id(3),request_id:id(4),timer_id:id(5),started_at:'2026-12-26T03:00:00Z',reason:'เริ่มผิด'}));assert.equal(r.status,200);const c=calls.at(-1);assert.equal(c.args.p_vendor,'OWNED');assert.equal(c.args.p_branch,id(1));assert.equal(c.args.p_session,id(2));assert(!JSON.stringify(c.args).includes('FOREIGN'));assert(!('hourly_rate'in c.args));if(action!=='service_timers')assert.equal(c.args.p_actor,'cashier');
+ }
+ const count=calls.length;assert.equal((await h(req({...base,action:'timer_start',started_at:'bad'}))).status,400);assert.equal(calls.length,count);
+ assert.equal((await h(req({...base,pin:'wrong',action:'timer_stop',timer_id:id(5)}))).status,401);assert.equal(calls.length,count);
+});
+test('timed category mode is owner authenticated and uses compare-and-set RPC',async()=>{
+ const{createCatalogHandler}=await import('data:text/javascript;base64,'+Buffer.from(fs.readFileSync(path.join(__dirname,'../functions/catalog-admin/handler.js'),'utf8')).toString('base64'));let args;
+ const h=createCatalogHandler({url:'https://db.test',key:'SERVER',fetcher:async(url,o)=>{if(String(url).endsWith('owner_get_vendor'))return Response.json({id:'OWNED'});assert(String(url).endsWith('owner_set_timed_main_category'));args=JSON.parse(o.body);return Response.json({timed_service:true});}});
+ assert.equal((await h(req({owner_token:id(9),action:'set_timed_category',id:id(3),enabled:true,expected:false,vendor_id:'FOREIGN'}))).status,200);assert.deepEqual(args,{p_vendor:'OWNED',p_id:id(3),p_enabled:true,p_expected:false});
+ assert.equal((await h(req({owner_token:id(9),action:'set_timed_category',id:id(3),enabled:'true',expected:false}))).status,400);
+});
+test('cashier receipt/settlement and fresh customer checkout wait for running services',async()=>{
+ const vm=require('node:vm');
+ const staff=fs.readFileSync(path.join(__dirname,'../restaurant-orders.html'),'utf8'),customer=fs.readFileSync(path.join(__dirname,'../table-order.html'),'utf8');
+ function fn(src,name){let start=src.indexOf('        function '+name+'(');if(start<0)start=src.indexOf('        async function '+name+'(');const end=src.indexOf('\n        }',start);assert(start>=0&&end>start);return src.slice(start,end+10);}
+ let warnings=[];const context={currentViewingSession:{id:id(2),running_timer_count:1},alert:t=>warnings.push(t)};vm.createContext(context);vm.runInContext(fn(staff,'printCustomerBill')+'\n'+fn(staff,'forceCloseTable'),context);context.printCustomerBill();await context.forceCloseTable('cash');assert.equal(warnings.length,2);assert(warnings.every(t=>/หยุด/.test(t)));
+ let reads=0,writes=0;const c={cart:[],ensureStoreAvailable:async()=>true,closePaymentModal:()=>{},sessionData:{id:id(2),running_timer_count:0},alert:t=>warnings.push(t),document:{getElementById:()=>({style:{}})},supabaseClient:{from(){return{select(){return this},eq(){return this},single:async()=>{reads++;return{data:{id:id(2),running_timer_count:1}}},update(){writes++;throw Error('unexpected write')}}}}};vm.createContext(c);vm.runInContext(fn(customer,'requestBill')+'\n'+fn(customer,'submitCheckbill'),c);await c.requestBill();c.sessionData.running_timer_count=0;await c.submitCheckbill('cash');assert.equal(reads,2);assert.equal(writes,0);assert.equal(warnings.length,4);
+});
