@@ -1833,16 +1833,16 @@ window.addEventListener('load', function(){ setTimeout(function(){ try{ window.p
 </script>
 <script src="printer-client.js"></script>
 <script>NPXPrinting.mountSettings(document.getElementById("npxPrinterSettings"),()=>({vendorId:VENDOR_ID,branchId:staffBranchId,client:supabaseClient}));</script>
-<script src="table-sales-core.js"></script>
-<script src="sales-category-core.js"></script>
+<script src="table-sales-core.js?v=14"></script>
+<script src="sales-category-core.js?v=14"></script>
 <script src="report-share.js"></script>
-<script src="table-sales.js"></script>
+<script src="table-sales.js?v=14"></script>
 <script>
 let cashierTableSalesReport=null;
 async function openCashierTableSales(){
     if(!await verifyStaffSession())return;
     if(!staffBranchId)return alert('กรุณากดเริ่มการทำงานและรอข้อมูลสาขาก่อนดูรายงาน');
-    if(!cashierTableSalesReport)cashierTableSalesReport=NPXTableSales.mount(document.getElementById('cashierTableSalesReport'),()=>({client:supabaseClient,vendorId:VENDOR_ID,branchId:staffBranchId,lockedBranch:true}));
+    if(!cashierTableSalesReport)cashierTableSalesReport=NPXTableSales.mount(document.getElementById('cashierTableSalesReport'),()=>({client:supabaseClient,vendorId:VENDOR_ID,branchId:staffBranchId,lockedBranch:true,cashierPin:JSON.parse(localStorage.getItem('staff_session')||'{}').pin,url:CONFIG.supabaseUrl,key:CONFIG.supabaseKey}));
     else cashierTableSalesReport.refresh();
 }
 </script>

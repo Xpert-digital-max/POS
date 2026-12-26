@@ -1,1 +1,1 @@
-{"name":"pos-table-sales-dom-tests","private":true,"scripts":{"test":"node ui.cjs && node share-bridge.cjs && node catalog.cjs"},"dependencies":{"jsdom":"26.1.0"}}
+{"name":"pos-table-sales-dom-tests","private":true,"scripts":{"test":"node ui.cjs && node share-bridge.cjs && node catalog.cjs && node closing.cjs"},"dependencies":{"jsdom":"26.1.0"}}
