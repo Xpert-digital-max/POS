@@ -6,6 +6,7 @@
   <title>แชร์ร้านใน LINE</title>
   <script src="https://static.line-scdn.net/liff/edge/2/sdk.js"></script>
   <script src="config.js"></script>
+  <script src="report-share.js"></script>
   <style>
     body{font-family:Arial,sans-serif;background:#f6f7f8;margin:0;min-height:100vh;display:flex;align-items:center;justify-content:center;color:#222}
     .card{width:min(92%,420px);background:#fff;border-radius:20px;padding:28px;box-sizing:border-box;text-align:center;box-shadow:0 10px 30px rgba(0,0,0,.08)}
@@ -21,6 +22,7 @@
     <p class="desc">เลือกเพื่อนหรือกลุ่มใน LINE แล้วส่งร้านนี้ได้ทันที</p>
     <button id="retryBtn" class="primary" onclick="startShare()">แชร์ใน LINE</button>
     <button id="closeBtn" class="secondary" onclick="closeSharePage()">กลับ</button>
+    <textarea id="reportPreview" readonly style="display:none;width:100%;height:240px;margin:12px 0;box-sizing:border-box;"></textarea>
     <div id="status" class="status">กำลังเตรียมระบบแชร์...</div>
   </div>
 <script>
@@ -56,7 +58,18 @@ async function initShareApp(){
       throw new Error('LIFF นี้ยังไม่ได้เปิด Share Target Picker หรืออุปกรณ์ไม่รองรับ');
     }
 
-    // ให้ LIFF restore query params ให้เสร็จก่อน แล้วเปิด picker อัตโนมัติ
+    const reportKey=new URLSearchParams(location.search).get('report_key');
+    if(reportKey){
+      const text=NPXReportShare.unpack(reportKey,sessionStorage);
+      document.querySelector('.title').textContent='ส่งรายงานเข้ากลุ่ม LINE';
+      document.querySelector('.desc').textContent='ตรวจข้อความ แล้วกดเลือกกลุ่มและยืนยันส่งด้วยบัญชี LINE ของคุณ';
+      const preview=document.getElementById('reportPreview');preview.value=text;preview.style.display='block';
+      document.getElementById('retryBtn').textContent='เลือกกลุ่มแล้วส่งรายงาน';
+      try{window.opener=null;}catch(e){}
+      showRetry('พร้อมส่งรายงาน กรุณากดปุ่มด้านบน');
+      return;
+    }
+    // Existing customer shop-sharing flow stays unchanged.
     setTimeout(startShare, 250);
   }catch(err){
     console.error('[DINEIN SHARE INIT]', err);
@@ -83,6 +96,15 @@ async function startShare(){
     }
 
     const params = new URLSearchParams(location.search);
+    const reportKey=params.get('report_key');
+    if(reportKey){
+      const text=NPXReportShare.unpack(reportKey,sessionStorage);
+      const result=await liff.shareTargetPicker(NPXReportShare.messages(text),{isMultiple:true});
+      shareBusy=false;
+      if(result){sessionStorage.removeItem(NPXReportShare.prefix+reportKey);setStatus('ส่งรายงานเรียบร้อยแล้ว');document.getElementById('closeBtn').style.display='block';}
+      else showRetry('ยกเลิกการส่ง ยังไม่ได้ส่งรายงาน');
+      return;
+    }
     const vid = params.get('vid') || '';
     const bid = params.get('bid') || '';
     const storeName = params.get('name') || 'ร้านอาหาร';
@@ -135,3 +157,4 @@ document.addEventListener('DOMContentLoaded', initShareApp);
 </script>
 </body>
 </html>
+

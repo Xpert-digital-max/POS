@@ -27,3 +27,6 @@ The LINE button uses LINE Social Plugins' documented custom Share link. It opens
 Primary reference: https://developers.line.biz/en/docs/line-social-plugins/install-guide/using-line-share-buttons/ (custom icons / URL and text sharing). This documented web sharing flow is used instead of mobile-only LINE URL schemes on Windows.
 
 Additional regression checks cover matching A4/POS80 amounts, thermal paper sizing, escaped labels, safe LINE URL encoding, long-URL handling, output button interactions, clipboard fallback, and disabling all outputs on an incomplete report. No physical A4/POS80 output or actual LINE group delivery was exercised by the agent.
+
+
+Current upgrade replaces the Social Plugins link with LIFF Target Picker and a private cashier draft bridge (report-share.js + dinein-share.html). Main/subcategory drilldown and selected-scope LINE/print/CSV are described in catalog_rounding_upgrade.md. The earlier Social Plugins section describes PR #12 behavior and is superseded by this upgrade.

@@ -464,6 +464,10 @@
             renderAutomaticPrintStatus();
         }
 
+        function sortTableNames(rows) {
+            const compare=new Intl.Collator('th',{numeric:true,sensitivity:'base'});
+            return [...rows].sort((a,b)=>compare.compare(String(a.table_name || ''),String(b.table_name || '')) || String(a.table_name || '').localeCompare(String(b.table_name || '')));
+        }
         async function fetchData() {
             try {
                 // ---------------------------------------------------------
@@ -511,7 +515,7 @@
                 }
                 const { data: tbData, error:tableError } = await tableQuery;
                 if(tableError)throw tableError;
-                tables = tbData || [];
+                tables = sortTableNames(tbData || []);
 
                 let sessionQuery = supabaseClient
                     .from('table_sessions')
@@ -1243,6 +1247,13 @@
                 document.getElementById('billDiscountCategory').value!==(s.discount_category || '') ||
                 document.getElementById('billDiscountNote').value!==(s.discount_note || '')));
         }
+        function toggleBillDiscountPresets() {
+            const el=document.getElementById('billDiscountPresets');if(el)el.style.display=document.getElementById('billDiscountType').value==='percent'?'flex':'none';
+        }
+        function selectBillDiscountPercent(value) {
+            document.getElementById('billDiscountType').value='percent';
+            document.getElementById('billDiscountValue').value=String(value);toggleBillDiscountPresets();
+        }
         async function saveBillDiscount(clear=false) {
             const session=currentViewingSession;
             if (!billDiscountEditable(session)) return alert('บิลปิดแล้วหรืออยู่ระหว่างตรวจเงินโอน');
@@ -1356,14 +1367,16 @@
                 </div>
                 <div class="bill-row"><span>ยอดก่อนส่วนลด:</span><span>฿${totalAmt.toFixed(2)}</span></div>
                 <div class="bill-row"><span>ส่วนลด ${billEscape(currentViewingSession.discount_category || '')}:</span><span>-฿${Number(currentViewingSession.discount_amount || 0).toFixed(2)}</span></div>
+                <div class="bill-row"><span>ปัดยอดหลังลดขึ้น:</span><span>+฿${Number(currentViewingSession.rounding_adjustment || 0).toFixed(2)}</span></div>
                 <div class="bill-total"><span>ยอดรวมสุทธิ:</span><span>฿${Number(currentViewingSession.bill_amount || 0).toFixed(2)}</span></div>
                 ${billDiscountEditable(currentViewingSession) && currentViewingSession.discount_revision !== undefined ? `
                 <fieldset style="border:1px solid #ddd;border-radius:8px;margin:12px 0;padding:12px;">
                     <legend>ส่วนลดท้ายบิล</legend>
                     <label>หมวดส่วนลด <select id="billDiscountCategory" style="width:100%;padding:8px;">
                     <option value="">ไม่ระบุ</option>${Array.from(new Set(['โปรโมชั่น','สมาชิก','พนักงาน','อื่น ๆ',currentViewingSession.discount_category].filter(Boolean))).map(c=>`<option value="${billEscape(c)}" ${currentViewingSession.discount_category===c?'selected':''}>${billEscape(c)}</option>`).join('')}</select></label>
-                    <div style="display:flex;gap:8px;margin:8px 0;"><label>รูปแบบ <select id="billDiscountType"><option value="amount" ${currentViewingSession.discount_type==='amount'?'selected':''}>บาท</option><option value="percent" ${currentViewingSession.discount_type==='percent'?'selected':''}>เปอร์เซ็นต์</option></select></label>
+                    <div style="display:flex;gap:8px;margin:8px 0;"><label>รูปแบบ <select id="billDiscountType" onchange="toggleBillDiscountPresets()"><option value="amount" ${currentViewingSession.discount_type==='amount'?'selected':''}>บาท</option><option value="percent" ${currentViewingSession.discount_type==='percent'?'selected':''}>เปอร์เซ็นต์</option></select></label>
                     <label>จำนวนส่วนลด <input id="billDiscountValue" type="number" min="0" step="0.01" value="${Number(currentViewingSession.discount_value || 0)}" style="width:100px;padding:8px;"></label></div>
+                    <div id="billDiscountPresets" style="display:${currentViewingSession.discount_type==='percent'?'flex':'none'};gap:8px;margin:8px 0;">${[10,15,20].map(n=>`<button type="button" onclick="selectBillDiscountPercent(${n})" style="padding:10px 20px;">${n}%</button>`).join('')}</div>
                     <label>หมายเหตุ <input id="billDiscountNote" maxlength="300" value="${billEscape(currentViewingSession.discount_note || '')}" style="width:100%;padding:8px;box-sizing:border-box;"></label>
                     <p style="font-size:12px;color:#666;">กดบันทึกส่วนลดก่อนพิมพ์บิลหรือรับชำระ</p>
                     <button id="saveBillDiscount" onclick="saveBillDiscount()" style="padding:10px;background:#06C755;color:white;border:0;border-radius:6px;">บันทึกส่วนลด</button>
@@ -1734,6 +1747,7 @@ window.addEventListener('load', function(){ setTimeout(function(){ try{ window.p
                     ${rows.length ? rows.join('') : '<div class="center">ไม่มีรายการอาหาร</div>'}
                     <div class="row80"><span>ยอดก่อนส่วนลด</span><span>฿${calcTotal.toFixed(2)}</span></div>
                     ${discountAmount>0?`<div class="row80"><span>ส่วนลด ${billEscape(currentViewingSession.discount_category)}${currentViewingSession.discount_type==='percent'?' '+Number(currentViewingSession.discount_value)+'%':''}</span><span>-฿${discountAmount.toFixed(2)}</span></div>${currentViewingSession.discount_note?`<div>${billEscape(currentViewingSession.discount_note)}</div>`:''}`:''}
+                    ${Number(currentViewingSession.rounding_adjustment || 0)>0?`<div class="row80"><span>ปัดยอดขึ้น</span><span>+฿${Number(currentViewingSession.rounding_adjustment).toFixed(2)}</span></div>`:''}
                     <div class="row80 total80"><span>ยอดรวมสุทธิ</span><span>฿${finalTotal.toFixed(2)}</span></div>
                     <div class="sep"></div>
                     <div class="center">ขอบคุณที่ใช้บริการ</div>
@@ -1820,6 +1834,8 @@ window.addEventListener('load', function(){ setTimeout(function(){ try{ window.p
 <script src="printer-client.js"></script>
 <script>NPXPrinting.mountSettings(document.getElementById("npxPrinterSettings"),()=>({vendorId:VENDOR_ID,branchId:staffBranchId,client:supabaseClient}));</script>
 <script src="table-sales-core.js"></script>
+<script src="sales-category-core.js"></script>
+<script src="report-share.js"></script>
 <script src="table-sales.js"></script>
 <script>
 let cashierTableSalesReport=null;
