@@ -1366,6 +1366,7 @@
                     ${itemsHtml}
                 </div>
                 <div class="bill-row"><span>ยอดก่อนส่วนลด:</span><span>฿${totalAmt.toFixed(2)}</span></div>
+                ${currentViewingSession.percent_discount_eligible_amount!=null?`<div class="bill-row"><span>ยอดที่ลด % ได้:</span><span>฿${Number(currentViewingSession.percent_discount_eligible_amount).toFixed(2)}</span></div><div class="bill-row"><span>ยอดห้ามลด % (ลดเป็นบาทได้):</span><span>฿${Number(currentViewingSession.percent_discount_excluded_amount||0).toFixed(2)}</span></div>`:''}
                 <div class="bill-row"><span>ส่วนลด ${billEscape(currentViewingSession.discount_category || '')}:</span><span>-฿${Number(currentViewingSession.discount_amount || 0).toFixed(2)}</span></div>
                 <div class="bill-row"><span>ปัดยอดหลังลดขึ้น:</span><span>+฿${Number(currentViewingSession.rounding_adjustment || 0).toFixed(2)}</span></div>
                 <div class="bill-total"><span>ยอดรวมสุทธิ:</span><span>฿${Number(currentViewingSession.bill_amount || 0).toFixed(2)}</span></div>
@@ -1378,7 +1379,7 @@
                     <label>จำนวนส่วนลด <input id="billDiscountValue" type="number" min="0" step="0.01" value="${Number(currentViewingSession.discount_value || 0)}" style="width:100px;padding:8px;"></label></div>
                     <div id="billDiscountPresets" style="display:${currentViewingSession.discount_type==='percent'?'flex':'none'};gap:8px;margin:8px 0;">${[10,15,20].map(n=>`<button type="button" onclick="selectBillDiscountPercent(${n})" style="padding:10px 20px;">${n}%</button>`).join('')}</div>
                     <label>หมายเหตุ <input id="billDiscountNote" maxlength="300" value="${billEscape(currentViewingSession.discount_note || '')}" style="width:100%;padding:8px;box-sizing:border-box;"></label>
-                    <p style="font-size:12px;color:#666;">กดบันทึกส่วนลดก่อนพิมพ์บิลหรือรับชำระ</p>
+                    <p style="font-size:12px;color:#666;">ส่วนลด % คิดเฉพาะสินค้าที่อนุญาต • ส่วนลดเป็นบาทยังคิดได้ทั้งบิล<br>กดบันทึกส่วนลดก่อนพิมพ์บิลหรือรับชำระ</p>
                     <button id="saveBillDiscount" onclick="saveBillDiscount()" style="padding:10px;background:#06C755;color:white;border:0;border-radius:6px;">บันทึกส่วนลด</button>
                     <button onclick="saveBillDiscount(true)" style="padding:10px;">ล้างส่วนลด</button>
                     <button onclick="if(confirm('ทิ้งค่าที่ยังไม่บันทึกและโหลดบิลล่าสุด?'))refreshModalData(true)" style="padding:10px;">โหลดบิลล่าสุด</button>
@@ -1746,6 +1747,7 @@ window.addEventListener('load', function(){ setTimeout(function(){ try{ window.p
                     <div class="sep"></div>
                     ${rows.length ? rows.join('') : '<div class="center">ไม่มีรายการอาหาร</div>'}
                     <div class="row80"><span>ยอดก่อนส่วนลด</span><span>฿${calcTotal.toFixed(2)}</span></div>
+                    ${currentViewingSession.discount_type==='percent'&&currentViewingSession.percent_discount_eligible_amount!=null?`<div class="row80"><span>ฐานคำนวณลด %</span><span>฿${Number(currentViewingSession.percent_discount_eligible_amount).toFixed(2)}</span></div><div class="row80"><span>ยอดห้ามลด %</span><span>฿${Number(currentViewingSession.percent_discount_excluded_amount||0).toFixed(2)}</span></div>`:''}
                     ${discountAmount>0?`<div class="row80"><span>ส่วนลด ${billEscape(currentViewingSession.discount_category)}${currentViewingSession.discount_type==='percent'?' '+Number(currentViewingSession.discount_value)+'%':''}</span><span>-฿${discountAmount.toFixed(2)}</span></div>${currentViewingSession.discount_note?`<div>${billEscape(currentViewingSession.discount_note)}</div>`:''}`:''}
                     ${Number(currentViewingSession.rounding_adjustment || 0)>0?`<div class="row80"><span>ปัดยอดขึ้น</span><span>+฿${Number(currentViewingSession.rounding_adjustment).toFixed(2)}</span></div>`:''}
                     <div class="row80 total80"><span>ยอดรวมสุทธิ</span><span>฿${finalTotal.toFixed(2)}</span></div>
@@ -1834,9 +1836,9 @@ window.addEventListener('load', function(){ setTimeout(function(){ try{ window.p
 <script src="printer-client.js"></script>
 <script>NPXPrinting.mountSettings(document.getElementById("npxPrinterSettings"),()=>({vendorId:VENDOR_ID,branchId:staffBranchId,client:supabaseClient}));</script>
 <script src="table-sales-core.js?v=14"></script>
-<script src="sales-category-core.js?v=14"></script>
+<script src="sales-category-core.js?v=15"></script>
 <script src="report-share.js"></script>
-<script src="table-sales.js?v=14"></script>
+<script src="table-sales.js?v=15"></script>
 <script>
 let cashierTableSalesReport=null;
 async function openCashierTableSales(){
