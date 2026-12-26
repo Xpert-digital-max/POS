@@ -1,0 +1,16 @@
+'use strict';
+const{JSDOM}=require('jsdom'),fs=require('node:fs'),path=require('node:path'),assert=require('node:assert/strict');
+(async()=>{
+ const dom=new JSDOM('<div id="timer"></div>',{url:'https://pos.test',runScripts:'outside-only'}),w=dom.window;w.confirm=()=>true;w.prompt=()=> 'เริ่มผิด';w.AbortController=AbortController;
+ w.eval(fs.readFileSync(path.join(__dirname,'../../timed-services.js'),'utf8'));
+ const calls=[],now=new Date().toISOString();let canChange=true,changed=0;
+ const data={items:[{id:'I',name:'ตกกุ้ง',main_name:'บ่อกุ้ง',price:120}],timers:[],server_now:now,earliest_start_at:'2026-01-01T00:00:00Z',session_status:'open',payment_status:'unpaid',running_count:0};
+ w.fetch=async(url,o)=>{const b=JSON.parse(o.body);calls.push(b);assert.equal(b.pin,'PIN');if(b.action==='timer_start'){data.timers.push({id:'T',state:'running',service_name:'ตกกุ้ง',label:b.label,started_at:b.started_at,hourly_rate:120});data.running_count=1;}if(b.action==='timer_stop'){Object.assign(data.timers[0],{state:'stopped',elapsed_seconds:4200,billed_hours:2,amount:240});data.running_count=0;}if(b.action==='timer_cancel'){data.timers[0].state='cancelled';data.timers[0].cancel_reason=b.reason;}return{ok:true,json:async()=>({success:true,data:JSON.parse(JSON.stringify(data))})};};
+ const host=w.document.getElementById('timer'),mount=()=>w.NPXTimedServices.mount(host,()=>({url:'https://db.test',key:'PUBLIC',branchId:'B',cashierPin:'PIN',canChange:()=>canChange}),()=>changed++),settle=()=>new Promise(r=>setTimeout(r,20));
+ let ui=mount();ui.setSession('S');await settle();assert(!host.hidden);
+ const form=host.querySelector('form');form.elements.start.value='2026-12-26T10:00';await ui.refresh();assert.equal(form.elements.start.value,'2026-12-26T10:00');form.elements.start.value='';await ui.refresh();assert.equal(form.elements.start.value,'');form.elements.start.value='2026-12-26T10:00';form.elements.label.value='<img src=x onerror=alert(1)>';
+ canChange=false;form.dispatchEvent(new w.Event('submit',{cancelable:true}));await settle();assert(!calls.some(c=>c.action==='timer_start'));assert.match(host.textContent,/ส่วนลด/);
+ canChange=true;form.dispatchEvent(new w.Event('submit',{cancelable:true}));await settle();assert.equal(calls.find(c=>c.action==='timer_start').started_at,'2026-12-26T03:00:00.000Z');assert.equal(changed,1);assert(!host.querySelector('img'));assert(host.querySelector('[data-stop]'));
+ ui.destroy();ui=mount();ui.setSession('S');await settle();assert(host.querySelector('[data-stop]'),'timer persists after remount');host.querySelector('[data-stop]').click();await settle();assert.equal(calls.filter(c=>c.action==='timer_stop').length,1);assert.match(host.textContent,/2 ชั่วโมง/);assert(!host.querySelector('[data-stop]'));
+ host.querySelector('[data-cancel]').click();await settle();assert.equal(calls.at(-2).action,'timer_cancel');assert.match(host.textContent,/ยกเลิก: เริ่มผิด/);assert.equal(changed,3);ui.setSession(null);assert(host.hidden);ui.destroy();w.close();console.log('PASS timed UI: edited start persists, dirty discounts block mutations, escaped label, server persistence, stop/cancel and refresh.');
+})().catch(e=>{console.error(e);process.exit(1)});
