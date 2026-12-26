@@ -3798,7 +3798,7 @@ function formatMenuOptionsForDisplay(rawOptions) {
 
     const { data, error } = await supabaseClient
         .from('menu_items')
-        .select('*, categories(name)')
+        .select('*, categories(name,percent_discount_allowed)')
         .eq('vendor_id', vendorData.id)
         .order('created_at', { ascending: false });
 
@@ -3919,6 +3919,8 @@ const safeImgUrl = encodeURIComponent(item.image_url || '')
                         ✏️ แก้ไข
                     </button>
 
+                    <button onclick="toggleMenuPercentRule('${item.id}',${item.percent_discount_allowed!==false},this)" style="padding:6px 10px;border:1px solid #ddd;border-radius:4px;cursor:pointer;">${item.percent_discount_allowed===false?'🚫 รายสินค้าห้ามลด %':'✅ รายสินค้าลด % ได้'}</button>
+                    ${item.categories?.percent_discount_allowed===false?'<small style="color:#b45309">หมวดย่อยนี้ห้ามลด % ทุกสินค้า</small>':''}
                     <button
                         onclick="toggleMenuStatus('${item.id}', ${item.is_available})"
                         style="background: ${toggleBtnColor}; color: white; border: none; padding: 6px 10px; border-radius: 4px; cursor: pointer; font-size: 12px;">
@@ -3939,6 +3941,9 @@ const safeImgUrl = encodeURIComponent(item.image_url || '')
     menuListDiv.innerHTML = html;
 }
 
+        async function toggleMenuPercentRule(id,expected,button){
+ button.disabled=true;try{await NPXCatalogManager.setPercentRule({ownerToken:OWNER_TOKEN,url:CONFIG.supabaseUrl,key:CONFIG.supabaseKey},'item',id,expected,!expected);await loadMenuItems();}catch(e){alert(e.message);button.disabled=false;}
+}
         function editMenu(id, name, price, categoryId, options) {
     editingMenuId = id;
     copiedImageUrl = null;
@@ -5559,10 +5564,10 @@ async function npxReloadOrders(){await loadOrders();}
 <script src="printer-client.js"></script>
 <script>NPXPrinting.mountSettings(document.getElementById("npxPrinterSettings"),()=>({vendorId:vendorData && vendorData.id,client:supabaseClient}));</script>
 <script src="table-sales-core.js?v=14"></script>
-<script src="sales-category-core.js?v=14"></script>
-<script src="catalog-manager.js"></script>
+<script src="sales-category-core.js?v=15"></script>
+<script src="catalog-manager.js?v=15"></script>
 <script src="report-share.js"></script>
-<script src="table-sales.js?v=14"></script>
+<script src="table-sales.js?v=15"></script>
 <script>
 let ownerTableSalesReport=null;
 function openOwnerTableSales(){
@@ -5574,7 +5579,7 @@ function openOwnerTableSales(){
 let npxCatalogManager=null;
 function openCatalogManager(){
  if(!vendorData?.id)return alert('กรุณารอข้อมูลร้านค้า');
- if(!npxCatalogManager)npxCatalogManager=NPXCatalogManager.mount(document.getElementById('npxCatalogManager'),()=>({client:supabaseClient,vendorId:vendorData.id,ownerToken:OWNER_TOKEN,url:CONFIG.supabaseUrl,key:CONFIG.supabaseKey}));
+ if(!npxCatalogManager)npxCatalogManager=NPXCatalogManager.mount(document.getElementById('npxCatalogManager'),()=>({client:supabaseClient,vendorId:vendorData.id,ownerToken:OWNER_TOKEN,url:CONFIG.supabaseUrl,key:CONFIG.supabaseKey,onPercentRuleChange:()=>loadMenuItems()}));
  else npxCatalogManager.reload().catch(e=>alert(e.message));
 }
 </script>

@@ -4,10 +4,19 @@ function group(model,{mainCategories=[],categories=[],menuItems=[]}={}){
 const mainsById=new Map(mainCategories.map(m=>[String(m.id),m])),subsById=new Map(categories.map(c=>[String(c.id),c])),menuById=new Map(menuItems.map(i=>[String(i.id),i]));
 const mains=new Map(),subs=new Map(),products=new Map();let mismatchBills=0;
 function add(map,key,base,qty,gross,net,method,billId){const row=map.get(key)||{...base,qty:0,gross:0,net:0,cash:0,transfer:0,other:0,credit:0,billIds:new Set()};row.qty+=qty;row.gross+=gross;row.net+=net;row[method]+=net;row.billIds.add(billId);map.set(key,row);}
-for(const bill of [...model.bills,...(model.credits||[])]){const lines=[];for(const order of model.detail.get(bill.id)||[])for(const item of order.rows||[])if(!item.excluded){const catId=String(item.category_id||menuById.get(String(item.id))?.category_id||'');const cat=subsById.get(catId);const main=mainsById.get(String(cat?.main_category_id||''));lines.push({item,weight:item.amount,subId:catId||'__unassigned',subName:cat?.name||(catId?'หมวดย่อยเดิม/ไม่พบชื่อ':'ไม่ระบุหมวดย่อย'),mainId:main?.id||'__unassigned',mainName:main?.name||'ยังไม่จัดหมวดหลัก'});}
- if(!lines.length)lines.push({item:{name:'บิลที่ไม่มีรายละเอียดอาหาร',qty:0},weight:1,subId:'__missing',subName:'ไม่มีรายละเอียดอาหาร',mainId:'__unassigned',mainName:'ยังไม่จัดหมวดหลัก'});
+for(const bill of [...model.bills,...(model.credits||[])]){const lines=[];for(const order of model.detail.get(bill.id)||[])for(const [index,item] of (order.rows||[]).entries())if(!item.excluded){const catId=String(item.category_id||menuById.get(String(item.id))?.category_id||'');const cat=subsById.get(catId);const main=mainsById.get(String(cat?.main_category_id||''));lines.push({item,allowed:bill.discount_eligibility?.[order.id+':'+index]?.allowed!==false,weight:item.amount,subId:catId||'__unassigned',subName:cat?.name||(catId?'หมวดย่อยเดิม/ไม่พบชื่อ':'ไม่ระบุหมวดย่อย'),mainId:main?.id||'__unassigned',mainName:main?.name||'ยังไม่จัดหมวดหลัก'});}
+ const hasDetails=lines.length>0;
+ if(!lines.length)lines.push({item:{name:'บิลที่ไม่มีรายละเอียดอาหาร',qty:0},allowed:true,weight:1,subId:'__missing',subName:'ไม่มีรายละเอียดอาหาร',mainId:'__unassigned',mainName:'ยังไม่จัดหมวดหลัก'});
  const raw=lines.reduce((n,x)=>n+x.weight,0);if(raw!==bill.gross)mismatchBills++;
- const gross=allocate(bill.gross,lines.map(x=>x.weight)),net=allocate(bill.net,lines.map(x=>x.weight));
+ if(bill.discount_type==='percent'&&bill.discount_eligibility&&raw<bill.gross&&hasDetails)lines.push({item:{name:'ยอดบิลส่วนที่ไม่มีรายละเอียดอาหาร',qty:0},allowed:true,weight:bill.gross-raw,subId:'__missing',subName:'ไม่มีรายละเอียดอาหาร',mainId:'__unassigned',mainName:'ยังไม่จัดหมวดหลัก'});
+ const gross=allocate(bill.gross,lines.map(x=>x.weight));let net;
+ if(bill.discount_type==='percent'&&bill.discount_eligibility){
+  const eligible=lines.map((x,i)=>x.allowed?gross[i]:0);
+  if(bill.discount>eligible.reduce((n,x)=>n+x,0))throw Error('รายละเอียดฐานลดเปอร์เซ็นต์ไม่ตรงยอดบิล กรุณาตรวจสอบบิล');
+  const discount=allocate(bill.discount,eligible),rounding=allocate(bill.rounding||0,gross);
+  net=gross.map((x,i)=>x-discount[i]+rounding[i]);
+  if(net.reduce((n,x)=>n+x,0)!==bill.net)throw Error('ยอดสุทธิไม่ตรงรายละเอียดบิล');
+ }else net=allocate(bill.net,lines.map(x=>x.weight));
  lines.forEach((line,i)=>{const qty=Number(line.item.qty||0);const base={mainId:line.mainId,subId:line.subId};add(mains,line.mainId,{id:line.mainId,name:line.mainName,...base},qty,gross[i],net[i],bill.method,bill.id);const subKey=JSON.stringify([line.mainId,line.subId]);add(subs,subKey,{id:line.subId,name:line.subName,...base},qty,gross[i],net[i],bill.method,bill.id);const key=JSON.stringify([line.mainId,line.subId,line.item.id||'',line.item.name||'']);add(products,key,{id:key,name:line.item.name||'ไม่ระบุสินค้า',...base},qty,gross[i],net[i],bill.method,bill.id);});
 }
 const sorted=map=>[...map.values()].sort((a,b)=>b.net-a.net||a.name.localeCompare(b.name,'th',{numeric:true}));
