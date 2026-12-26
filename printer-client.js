@@ -112,12 +112,32 @@
         const branchSelect=document.createElement('select');host.insertBefore(branchSelect,body);
         const status=document.createElement('p');status.setAttribute('role','status');host.appendChild(status);
         let context;
+        let renderVersion=0;
+        let branchNames=new Map();
+        function savedProfiles(vendor){
+            const prefix='npx_printers_v1:'+vendor+':',found=[];
+            for(let i=0;i<localStorage.length;i++){
+                const name=localStorage.key(i);if(!name?.startsWith(prefix))continue;
+                try{const value=JSON.parse(localStorage.getItem(name));if(!value||typeof value!=='object'||Array.isArray(value))continue;
+                    if(!value.usb&&!value.ip&&!Object.keys(value.routes||{}).length)continue;
+                    const branch=name.slice(prefix.length);found.push({branch,value});
+                }catch(_){}
+            }
+            return found;
+        }
         const message=(text,error=false)=>{status.textContent=text;status.style.color=error?'#b71c1c':'#137333';};
         const field=(parent,label,type,value)=>{const l=document.createElement('label');l.textContent=label;parent.appendChild(l);const e=document.createElement('input');e.type=type;e.value=value;parent.appendChild(e);return e;};
         function button(text,action){const b=document.createElement('button');b.type='button';b.textContent=text;b.onclick=async()=>{b.disabled=true;try{await action()}catch(e){message(e.message,true)}finally{b.disabled=false}};body.appendChild(b);return b;}
-        async function render() {
-            context=getContext();if (!context.vendorId) {message('กรุณารอข้อมูลร้านแล้วกดโหลดตั้งค่าอีกครั้ง',true);return;}
-            const branch=branchSelect.value;const s=load(context.vendorId,branch);body.innerHTML='';
+        async function render(recovered=null) {
+            const version=++renderVersion;
+            const context=getContext();if (!context.vendorId) {message('กรุณารอข้อมูลร้านแล้วกดโหลดตั้งค่าอีกครั้ง',true);return;}
+            const branch=branchSelect.value;const s=recovered?{...defaults(),...recovered}:load(context.vendorId,branch);body.innerHTML='';
+            const recoveryNote=document.createElement('p');recoveryNote.textContent=recovered?'โหลดค่าที่เคยบันทึกมาให้ตรวจแล้ว ยังไม่บันทึกทับสาขานี้':'สาขาที่กำลังตั้งค่า: '+(branchNames.get(branch)||'สาขาหลัก');body.appendChild(recoveryNote);
+            button('🔎 ค้นหาค่าที่เคยบันทึกในคอมนี้',()=>{
+                const profiles=savedProfiles(context.vendorId);let panel=body.querySelector('[data-printer-recovery]');if(panel)panel.remove();panel=document.createElement('div');panel.dataset.printerRecovery='true';body.insertBefore(panel,recoveryNote.nextSibling);
+                const note=document.createElement('p');note.textContent=profiles.length?'พบ '+profiles.length+' ชุดของร้านนี้ เลือกโหลดเพื่อตรวจค่าเดิมก่อนบันทึก ค่าต้นฉบับจะยังอยู่':'ไม่พบค่าที่เคยบันทึกของร้านนี้ในพื้นที่เก็บข้อมูล Chrome ที่กำลังเปิดอยู่ จึงยังคืนค่าอัตโนมัติไม่ได้';panel.appendChild(note);
+                for(const profile of profiles){const b=document.createElement('button');b.type='button';b.textContent='โหลด '+(branchNames.get(profile.branch)||(profile.branch==='main'?'สาขาหลัก (ค่าเดิม)':'สาขาเดิม '+profile.branch))+' • USB '+(profile.value.usb||'ไม่ได้ตั้ง')+' • LAN '+(profile.value.ip||'ไม่ได้ตั้ง')+' • '+Object.keys(profile.value.routes||{}).length+' หมวด';b.onclick=()=>render(profile.value).catch(e=>message(e.message,true));panel.appendChild(b);}
+            });
             const enabled=field(body,'เปิดการพิมพ์ตรงผ่าน NPX Print Bridge','checkbox','');enabled.checked=s.enabled;
             const pair=field(body,'รหัสจับคู่ (จากหน้าต่าง START-PRINT-BRIDGE.cmd)','password',token());
             const ip=field(body,'IP เครื่องครัว POS80 (LAN)','text',s.ip);ip.placeholder='เช่น 192.168.1.100';
@@ -128,16 +148,17 @@
             const routeSelect=value=>{const e=document.createElement('select');for(const [v,t] of [['kitchen','ครัว • LAN'],['cashier','แคชเชียร์ • USB']]){const o=document.createElement('option');o.value=v;o.textContent=t;e.appendChild(o)}e.value=value;return e;};
             const fallbackLabel=document.createElement('label');fallbackLabel.textContent='เมนูที่ไม่มีหมวด / ไม่ได้กำหนด';body.appendChild(fallbackLabel);const fallback=routeSelect(s.fallback);body.appendChild(fallback);
             const {data:cats,error}=await context.client.from('categories').select('id,name').eq('vendor_id',context.vendorId);
+            if(version!==renderVersion)return;
             if (error) throw error;
             const routes={};const table=document.createElement('table');body.appendChild(table);
             for(const cat of cats||[]){const tr=document.createElement('tr');const td=document.createElement('td');td.textContent=cat.name;tr.appendChild(td);const target=document.createElement('td');const sel=routeSelect(s.routes[cat.id]||s.fallback);routes[cat.id]=sel;target.appendChild(sel);tr.appendChild(target);table.appendChild(tr);}
-            function save(){if(enabled.checked && !pair.value.trim())throw new Error('กรุณากรอกรหัสจับคู่');if(ip.value && !privateIP(ip.value.trim()))throw new Error('IP เครื่องครัวต้องเป็น IP ภายในร้าน');if(![512,576].includes(Number(width.value)))throw new Error('ความกว้างต้องเป็น 512 หรือ 576');if(!Number.isInteger(Number(port.value))||Number(port.value)<1||Number(port.value)>65535)throw new Error('พอร์ตไม่ถูกต้อง');const value={enabled:enabled.checked,ip:ip.value.trim(),port:Number(port.value),usb:usb.value.trim(),width:Number(width.value),fallback:fallback.value,routes:Object.fromEntries(Object.entries(routes).map(([id,e])=>[id,e.value]))};localStorage.setItem(key(context.vendorId,branch),JSON.stringify(value));localStorage.setItem('npx_print_pairing_token',pair.value.trim());return value;}
+            function save(){if(enabled.checked && !pair.value.trim())throw new Error('กรุณากรอกรหัสจับคู่');if(ip.value && !privateIP(ip.value.trim()))throw new Error('IP เครื่องครัวต้องเป็น IP ภายในร้าน');if(![512,576].includes(Number(width.value)))throw new Error('ความกว้างต้องเป็น 512 หรือ 576');if(!Number.isInteger(Number(port.value))||Number(port.value)<1||Number(port.value)>65535)throw new Error('พอร์ตไม่ถูกต้อง');const value={enabled:enabled.checked,ip:ip.value.trim(),port:Number(port.value),usb:usb.value.trim(),width:Number(width.value),fallback:fallback.value,routes:{...(s.routes||{}),...Object.fromEntries(Object.entries(routes).map(([id,e])=>[id,e.value]))}};localStorage.setItem(key(context.vendorId,branch),JSON.stringify(value));localStorage.setItem('npx_print_pairing_token',pair.value.trim());return value;}
             button('💾 บันทึกเครื่องพิมพ์',()=>{save();if(root.dispatchEvent && typeof CustomEvent!=='undefined')root.dispatchEvent(new CustomEvent('npx-printer-settings-saved',{detail:{vendorId:context.vendorId,branchId:branch}}));message('บันทึกแล้ว เปิดหน้ารับออเดอร์ด้วย Chrome บนคอมนี้ และเปิดพิมพ์อัตโนมัติเฉพาะคอมหลัก')});
             button('🔌 เชื่อมต่อ / โหลดชื่อเครื่อง USB',async()=>{save();const data=await bridge('/printers');list.innerHTML='';for(const name of data.printers){const o=document.createElement('option');o.value=name;list.appendChild(o);}message('เชื่อมต่อแล้ว พบ '+data.printers.length+' เครื่อง คลิกช่องชื่อ USB เพื่อเลือก');});
             for(const station of ['kitchen','cashier'])button('ทดสอบ '+(station==='kitchen'?'ครัว LAN':'USB'),async()=>{const current=save();if(!current.enabled)throw new Error('เปิดการพิมพ์ตรงก่อนทดสอบ');if(station==='kitchen'&&!privateIP(current.ip))throw new Error('กรอก IP เครื่องครัวก่อน');if(station==='cashier'&&!current.usb)throw new Error('เลือกเครื่อง USB ก่อน');await bridge('/print',{jobs:[{jobId:'test:'+crypto.randomUUID(),destination:station==='kitchen'?{type:'lan',ip:current.ip,port:current.port}:{type:'usb',name:current.usb},image:imageFor({displayTitle:'ทดสอบเครื่องพิมพ์ POS80',id:'TEST'},[{name:'ทดสอบภาษาไทย',qty:1}],station,current.width,false)}]});message('ส่งบิลทดสอบแล้ว กรุณาตรวจที่เครื่องจริง');});
             const help=document.createElement('p');help.textContent='หา IP: พิมพ์ Self-test/Network configuration ของเครื่องครัวตามคู่มือรุ่นเครื่อง แล้วกรอกเลข IPv4 ไม่ใช่ IP ของคอม หากบิลไม่ออกให้ตรวจสาย กระดาษ และพอร์ต 9100';body.appendChild(help);
         }
-        async function init(){try{context=getContext();if(!context.vendorId){setTimeout(init,1000);return;}const {data,error}=await context.client.from('branches').select('id,branch_name').eq('merchant_id',context.vendorId);if(error)throw error;branchSelect.innerHTML='';for(const b of data||[]){const o=document.createElement('option');o.value=b.id;o.textContent=b.branch_name;branchSelect.appendChild(o);}if(!branchSelect.options.length){const o=document.createElement('option');o.value='';o.textContent='สาขาหลัก';branchSelect.appendChild(o);}if(context.branchId)branchSelect.value=context.branchId;branchSelect.onchange=()=>render().catch(e=>message(e.message,true));await render();}catch(e){message(e.message,true)}}
+        async function init(){try{context=getContext();if(!context.vendorId){setTimeout(init,1000);return;}const {data,error}=await context.client.from('branches').select('id,branch_name').eq('merchant_id',context.vendorId);if(error)throw error;const latest=getContext();if(latest.vendorId!==context.vendorId){await init();return;}context=latest;branchNames=new Map((data||[]).map(b=>[b.id,b.branch_name]));branchSelect.innerHTML='';for(const b of data||[]){const o=document.createElement('option');o.value=b.id;o.textContent=b.branch_name;branchSelect.appendChild(o);}if(!branchSelect.options.length){const o=document.createElement('option');o.value='';o.textContent='สาขาหลัก';branchSelect.appendChild(o);}const preferred=context.branchId||(data||[]).find(b=>b.branch_name==='สาขาหลัก')?.id;if(preferred&&Array.from(branchSelect.options).some(o=>o.value===preferred))branchSelect.value=preferred;branchSelect.onchange=()=>render().catch(e=>message(e.message,true));await render();}catch(e){message(e.message,true)}}
         if(root.addEventListener)root.addEventListener('npx-printer-context',event=>{
             const detail=event.detail || {};const current=getContext();
             if(detail.vendorId!==current.vendorId || branchSelect.value===detail.branchId)return;
