@@ -2,7 +2,7 @@
 const {JSDOM}=require('jsdom'),fs=require('node:fs'),path=require('node:path'),assert=require('node:assert/strict');
 (async()=>{
  const app=new JSDOM('<div></div>',{runScripts:'outside-only'}),w=app.window;
- for(const f of ['table-sales-core.js','table-sales.js'])w.eval(fs.readFileSync(path.join(__dirname,'../..',f),'utf8'));
+ for(const f of ['table-sales-core.js','daily-accounting-core.js','table-sales.js'])w.eval(fs.readFileSync(path.join(__dirname,'../..',f),'utf8'));
  const UI=w.NPXTableSales;
  const receipt=new JSDOM('<!doctype html><html><head></head><body><section>เริ่มรายงาน</section><p id="last">รายการสุดท้าย 500</p></body></html>');
  const doc=receipt.window.document;
