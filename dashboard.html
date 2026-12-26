@@ -5579,7 +5579,7 @@ function openOwnerTableSales(){
 let npxCatalogManager=null;
 function openCatalogManager(){
  if(!vendorData?.id)return alert('กรุณารอข้อมูลร้านค้า');
- if(!npxCatalogManager)npxCatalogManager=NPXCatalogManager.mount(document.getElementById('npxCatalogManager'),()=>({client:supabaseClient,vendorId:vendorData.id,ownerToken:OWNER_TOKEN,url:CONFIG.supabaseUrl,key:CONFIG.supabaseKey}));
+ if(!npxCatalogManager)npxCatalogManager=NPXCatalogManager.mount(document.getElementById('npxCatalogManager'),()=>({client:supabaseClient,vendorId:vendorData.id,ownerToken:OWNER_TOKEN,url:CONFIG.supabaseUrl,key:CONFIG.supabaseKey,onPercentRuleChange:()=>loadMenuItems()}));
  else npxCatalogManager.reload().catch(e=>alert(e.message));
 }
 </script>
