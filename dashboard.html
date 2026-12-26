@@ -5558,16 +5558,16 @@ async function npxReloadOrders(){await loadOrders();}
 </script>
 <script src="printer-client.js"></script>
 <script>NPXPrinting.mountSettings(document.getElementById("npxPrinterSettings"),()=>({vendorId:vendorData && vendorData.id,client:supabaseClient}));</script>
-<script src="table-sales-core.js"></script>
-<script src="sales-category-core.js"></script>
+<script src="table-sales-core.js?v=14"></script>
+<script src="sales-category-core.js?v=14"></script>
 <script src="catalog-manager.js"></script>
 <script src="report-share.js"></script>
-<script src="table-sales.js"></script>
+<script src="table-sales.js?v=14"></script>
 <script>
 let ownerTableSalesReport=null;
 function openOwnerTableSales(){
     if(!vendorData || !vendorData.id)return alert('กรุณารอข้อมูลร้านค้าแล้วกดรายงานอีกครั้ง');
-    if(!ownerTableSalesReport)ownerTableSalesReport=NPXTableSales.mount(document.getElementById('ownerTableSalesReport'),()=>({client:supabaseClient,vendorId:vendorData && vendorData.id,storeName:vendorData && vendorData.name,lockedBranch:false}));
+    if(!ownerTableSalesReport)ownerTableSalesReport=NPXTableSales.mount(document.getElementById('ownerTableSalesReport'),()=>({client:supabaseClient,vendorId:vendorData && vendorData.id,storeName:vendorData && vendorData.name,lockedBranch:false,ownerToken:OWNER_TOKEN,url:CONFIG.supabaseUrl,key:CONFIG.supabaseKey}));
 }
 </script>
 <script>
