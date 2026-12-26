@@ -584,7 +584,8 @@
         <!-- 2. หน้าจัดการเมนูและหมวดหมู่ -->
         <div id="menu" class="tab-content">
             <div class="card" style="border-left: 4px solid #06C755;">
-                <h3 style="margin-top: 0;">🏷 จัดการหมวดหมู่สินค้า</h3>
+                <h3 style="margin-top: 0;">🏷 หมวดย่อย (หมวดสินค้าเดิม)</h3>
+                <details ontoggle="if(this.open)openCatalogManager()" style="margin-bottom:14px;"><summary style="cursor:pointer;font-weight:bold;">จัดหมวดหลักให้หมวดย่อย / สรุปรายงาน</summary><div id="npxCatalogManager"></div></details>
                 <div style="display: flex; gap: 8px; margin-bottom: 12px;">
                     <input type="text" id="newCategoryName" placeholder="เช่น อาหารจานด่วน, เครื่องดื่ม" style="flex: 1; padding: 9px; border: 1px solid #ddd; border-radius: 6px; font-size: 14px;">
                     <button onclick="saveCategory()" id="saveCatBtn" style="background: #06C755; color: white; border: none; padding: 9px 15px; border-radius: 6px; cursor: pointer; font-weight: bold;">+ เพิ่ม</button>
@@ -5558,12 +5559,23 @@ async function npxReloadOrders(){await loadOrders();}
 <script src="printer-client.js"></script>
 <script>NPXPrinting.mountSettings(document.getElementById("npxPrinterSettings"),()=>({vendorId:vendorData && vendorData.id,client:supabaseClient}));</script>
 <script src="table-sales-core.js"></script>
+<script src="sales-category-core.js"></script>
+<script src="catalog-manager.js"></script>
+<script src="report-share.js"></script>
 <script src="table-sales.js"></script>
 <script>
 let ownerTableSalesReport=null;
 function openOwnerTableSales(){
     if(!vendorData || !vendorData.id)return alert('กรุณารอข้อมูลร้านค้าแล้วกดรายงานอีกครั้ง');
     if(!ownerTableSalesReport)ownerTableSalesReport=NPXTableSales.mount(document.getElementById('ownerTableSalesReport'),()=>({client:supabaseClient,vendorId:vendorData && vendorData.id,storeName:vendorData && vendorData.name,lockedBranch:false}));
+}
+</script>
+<script>
+let npxCatalogManager=null;
+function openCatalogManager(){
+ if(!vendorData?.id)return alert('กรุณารอข้อมูลร้านค้า');
+ if(!npxCatalogManager)npxCatalogManager=NPXCatalogManager.mount(document.getElementById('npxCatalogManager'),()=>({client:supabaseClient,vendorId:vendorData.id,ownerToken:OWNER_TOKEN,url:CONFIG.supabaseUrl,key:CONFIG.supabaseKey}));
+ else npxCatalogManager.reload().catch(e=>alert(e.message));
 }
 </script>
 </body>

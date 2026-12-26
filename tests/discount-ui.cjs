@@ -11,3 +11,5 @@ for(const payment_status of ['paid','verified','pending_review','waiting_transfe
 assert.equal(ctx.billEscape('<script>"'), '&lt;script&gt;&quot;');
 assert.match(src,/!force && billDiscountDirty\(\)/);assert.match(src,/staff_close_bill_snapshot/);
 console.log('PASS: receipt gross/discount/net, excluded items, unsaved draft blocks printing, paid states and escaping.');
+
+fields.billDiscountPresets={style:{}};for(const name of ['toggleBillDiscountPresets','selectBillDiscountPercent'])vm.runInContext(fn(name),ctx);for(const n of [10,15,20]){ctx.selectBillDiscountPercent(n);assert.equal(fields.billDiscountType.value,'percent');assert.equal(fields.billDiscountValue.value,String(n));assert.equal(fields.billDiscountPresets.style.display,'flex');}fields.billDiscountType.value='amount';ctx.toggleBillDiscountPresets();assert.equal(fields.billDiscountPresets.style.display,'none');console.log('PASS: 10/15/20 percent presets only fill the draft, and amount mode hides presets.');

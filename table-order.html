@@ -850,7 +850,7 @@
                 document.getElementById('checkbillAmountDisplay').parentElement.after(discountInfo);
             }
             discountInfo.textContent=Number(sessionData.discount_amount || 0)>0 ?
-                'ยอดก่อนส่วนลด ฿'+Number(sessionData.gross_amount).toFixed(2)+' · ส่วนลด '+(sessionData.discount_category || '')+' ฿'+Number(sessionData.discount_amount).toFixed(2):'';
+                'ยอดก่อนส่วนลด ฿'+Number(sessionData.gross_amount).toFixed(2)+' · ส่วนลด '+(sessionData.discount_category || '')+' ฿'+Number(sessionData.discount_amount).toFixed(2)+(Number(sessionData.rounding_adjustment||0)>0?' · ปัดยอดขึ้น ฿'+Number(sessionData.rounding_adjustment).toFixed(2):''):'';
             document.getElementById('paymentSelectionModal').style.display = 'flex'; 
         } 
         
