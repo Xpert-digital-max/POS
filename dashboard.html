@@ -9,6 +9,7 @@
     <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
     <script src="https://cdnjs.cloudflare.com/ajax/libs/qrious/4.0.2/qrious.min.js"></script>
     <script src="config.js"></script>
+    <script src="saas-line-auth.js?v=20"></script>
     <style>
         body { font-family: sans-serif; margin: 0; background-color: #f4f6f8; }
         .header { background: #06C755; color: white; padding: 15px 20px; display: flex; justify-content: space-between; align-items: center; }
@@ -1808,6 +1809,7 @@ function getValidatedMenuOptions() {
 // ========================================================
 
 async function initDashboard() {
+    if(new URLSearchParams(location.search).get('saas_login')==='1'){await NPXSaasLineAuth.lineLogin();return;}
 
     console.log("[INIT] เริ่มต้น Dashboard...");
 
