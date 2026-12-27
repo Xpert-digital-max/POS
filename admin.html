@@ -6,6 +6,7 @@
     <title>SaaS Admin Panel - NPX</title>
     <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
     <script src="config.js"></script>
+    <script src="saas-line-auth.js?v=20"></script>
     <style>
         body { font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif; margin: 0; background-color: #f0f2f5; color: #333; }
         .sidebar { width: 250px; background: #1e293b; color: white; position: fixed; top: 0; bottom: 0; left: 0; padding-top: 20px; }
@@ -79,13 +80,18 @@
     <!-- หน้าจอล็อกอินแอดมิน -->
     <div id="loginScreen">
         <h2 style="color: white; margin-bottom: 20px;">🔒 ผู้ดูแลระบบ (Admin)</h2>
+        <button onclick="NPXSaasLineAuth.start()" style="background:#06c755;color:white;padding:14px 24px;border:0;border-radius:8px;font-size:18px">เข้าสู่ระบบด้วย LINE</button>
+        <p id="saasLineStatus" role="status" style="color:white"></p>
+        <details style="margin-top:20px;color:white"><summary>ใช้ PIN ผู้ดูแลเดิม</summary>
         <input type="password" id="adminPass" placeholder="ใส่รหัสผ่าน (PIN)">
-        <button onclick="checkLogin()">เข้าสู่ระบบ</button>
+        <button onclick="checkLogin()">เข้าสู่ระบบ</button></details>
     </div>
 
     <!-- แถบเมนูด้านซ้าย -->
     <div class="sidebar">
         <h2>NPX SaaS</h2>
+        <p id="saasIdentity" style="color:white;padding:0 15px"></p>
+        <button class="menu-btn" onclick="NPXSaasLineAuth.signOut()">ออกจากระบบ</button>
         <button class="menu-btn active" onclick="switchTab('dashboard', this)">📊 ภาพรวมรายได้ (Billing)</button>
         <button class="menu-btn" onclick="switchTab('withdrawals', this)">💸 ถอนเงิน Affiliate</button>
         <button class="menu-btn" onclick="switchTab('vendors', this)">🏪 จัดการร้านค้า</button>
@@ -313,7 +319,7 @@
     </div>
 
     <script>
-        let ADMIN_PIN = ""; // ไม่เก็บรหัสในโค้ด: ผู้ดูแลพิมพ์ตอนล็อกอิน แล้วตรวจที่ฐานข้อมูล
+        let ADMIN_PIN = ""; // Verified LINE session credential or the existing PIN; kept in memory.
         const supabaseClient = window.supabase.createClient(CONFIG.supabaseUrl, CONFIG.supabaseKey);
 
         // ตั้งค่าต้นทุน API (บาท ต่อ 1 การตรวจ)
@@ -1276,6 +1282,8 @@
                 btn.disabled = false;
             }
         }
+        NPXSaasLineAuth.mountAdmin(token=>{ADMIN_PIN=token;document.getElementById('loginScreen').style.display='none';initAdmin();});
     </script>
 </body>
 </html>
+
