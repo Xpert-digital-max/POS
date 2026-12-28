@@ -13,12 +13,16 @@ export function createCatalogHandler({url,key,fetcher=fetch}) {
   try {
    const raw=await request.text();if(raw.length>16000)return json(413,{error:'REQUEST_TOO_LARGE'});
    const body=JSON.parse(raw);
-   if(!uuid(body.owner_token))return json(401,{error:'กรุณาเข้าสู่ระบบเจ้าของร้านใหม่'});
+   if(!uuid(body.owner_token)&&!uuid(body.staff_token)&&!(uuid(body.branch_id)&&typeof body.cashier_pin==='string'))return json(401,{error:'กรุณาเข้าสู่ระบบใหม่'});
    const headers={'apikey':key,'Authorization':'Bearer '+key,'Content-Type':'application/json','Prefer':'return=representation'};
-   const auth=await fetcher(url+'/rest/v1/rpc/owner_get_vendor',{method:'POST',headers,body:JSON.stringify({p_token:body.owner_token})});
-   if(!auth.ok)return json(401,{error:'เซสชันเจ้าของร้านไม่ถูกต้องหรือหมดอายุ'});
-   const vendor=await auth.json();if(!vendor||typeof vendor.id!=='string')return json(401,{error:'INVALID_OWNER_SESSION'});
-   const vendorId=vendor.id;
+   let vendorId;
+   if(uuid(body.owner_token)){
+    const auth=await fetcher(url+'/rest/v1/rpc/owner_get_vendor',{method:'POST',headers,body:JSON.stringify({p_token:body.owner_token})});
+    const vendor=auth.ok?await auth.json():null;if(!vendor?.id)return json(401,{error:'กรุณาเข้าสู่ระบบเจ้าของร้านใหม่'});vendorId=vendor.id;
+   }else{
+    const auth=await fetcher(url+'/rest/v1/rpc/staff_mobile_dispatch',{method:'POST',headers,body:JSON.stringify({p_auth:{staff_token:body.staff_token,branch_id:body.branch_id,cashier_pin:body.cashier_pin},p_action:'authorize',p_data:{permission:'manage_menu'}})});
+    const ctx=await auth.json();if(!auth.ok)return json(403,{error:ctx.message||'ไม่มีสิทธิ์จัดการเมนู'});vendorId=ctx.vendor_id;
+   }
    async function rest(table,params,method='GET',data){
     const endpoint=new URL(url+'/rest/v1/'+table);for(const [k,v]of Object.entries(params))endpoint.searchParams.set(k,v);
     const result=await fetcher(endpoint.toString(),{method,headers,body:data===undefined?undefined:JSON.stringify(data)});

@@ -7,6 +7,11 @@
     <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
     <script src="https://cdnjs.cloudflare.com/ajax/libs/qrious/4.0.2/qrious.min.js"></script>
     <script src="config.js"></script>
+<script src="staff-client.js?v21"></script>
+<script src="staff-transport.js?v21"></script>
+<script src="staff-print-relay.js?v21"></script>
+<script src="catalog-manager.js?v=21"></script>
+<script src="staff-menu.js?v21"></script>
     <style>
         body { font-family: sans-serif; margin: 0; background-color: #f4f6f8; }
         .header { background: #1a237e; color: white; padding: 15px 20px; display: flex; justify-content: space-between; align-items: center; position: sticky; top: 0; z-index: 100; box-shadow: 0 2px 5px rgba(0,0,0,0.2); }
@@ -209,7 +214,7 @@
             localStorage.setItem('test_vendor_id', urlVid);
         }
 
-        const supabaseClient = window.supabase.createClient(CONFIG.supabaseUrl, CONFIG.supabaseKey);
+        const supabaseClient = window.supabase.createClient(CONFIG.supabaseUrl, CONFIG.supabaseKey,{global:{fetch:NPXStaffTransport.create(()=>NPXStaff.credentials())}});
         
         let tables = [];
         let activeSessions = [];
@@ -675,7 +680,7 @@
                     else if (session.session_status === 'payment_pending') { cardClass = 'status-billing'; statusText = 'กำลังชำระเงิน'; } 
                     else { cardClass = 'status-dining'; statusText = '🍽️ กำลังทาน'; }
                 }
-                html += `<div class="table-card ${cardClass}" onclick="openTableModal('${table.id}')"><h3>${table.table_name}</h3><div class="table-status">${statusText}</div>${Number(session?.running_timer_count||0)>0?`<div style="color:#1d4ed8;font-weight:bold">⏱ กำลังจับเวลา ${Number(session.running_timer_count)} รายการ</div>`:''}</div>`;
+                html += `<div data-table-id="${table.id}" data-session-id="${session?.id||''}" class="table-card ${cardClass}" onclick="openTableModal('${table.id}')"><h3>${table.table_name}</h3><div class="table-status">${statusText}</div>${Number(session?.running_timer_count||0)>0?`<div style="color:#1d4ed8;font-weight:bold">⏱ กำลังจับเวลา ${Number(session.running_timer_count)} รายการ</div>`:''}</div>`;
             });
             container.innerHTML = html;
         }
@@ -1284,7 +1289,7 @@
         // ==================== Modal จัดการโต๊ะ ====================
         function syncTimedServicePanel(){
             if(!window.NPXTimedServices)return;
-            if(!serviceTimerController)serviceTimerController=NPXTimedServices.mount(document.getElementById('timedServicePanel'),()=>({url:CONFIG.supabaseUrl,key:CONFIG.supabaseKey,branchId:staffBranchId,cashierPin:JSON.parse(localStorage.getItem('staff_session')||'{}').pin,canChange:()=>!billDiscountDirty()}),async()=>{await fetchData();if(currentViewingTable)await refreshModalData(true);});
+            if(!serviceTimerController)serviceTimerController=NPXTimedServices.mount(document.getElementById('timedServicePanel'),()=>({url:CONFIG.supabaseUrl,key:CONFIG.supabaseKey,branchId:staffBranchId,staffToken:NPXStaff.read()?.staff_token,cashierPin:JSON.parse(localStorage.getItem('staff_session')||'{}').pin,canChange:()=>!billDiscountDirty()}),async()=>{await fetchData();if(currentViewingTable)await refreshModalData(true);});
             serviceTimerController.setSession(currentViewingSession?.id||null);
         }
         async function openTableModal(tableId) {
@@ -1632,17 +1637,9 @@
             if(!confirm(`ต้องการเปิดโต๊ะ ${currentViewingTable.table_name} และพิมพ์ QR Code ใช่หรือไม่?`)) return;
 
             try {
-                const { data: sessionResult, error: sessionRpcError } =
-                    await supabaseClient.rpc('open_or_get_table_session', {
-                        p_table_token: currentViewingTable.table_token
-                    });
-
-                if (sessionRpcError) throw sessionRpcError;
-                if (!sessionResult || sessionResult.success !== true) {
-                    throw new Error(sessionResult?.message || "ไม่สามารถเปิดโต๊ะได้");
-                }
-
-                printTableQRCode(currentViewingTable);
+                const opened=await NPXStaff.call('open_table',{table_id:currentViewingTable.id,request_id:crypto.randomUUID()});
+                if(!NPXPrinting.load(VENDOR_ID,staffBranchId).enabled)await NPXStaffPrintRelay.browserPrint('table_qr',opened.session_id,buildPrint80mmDocument,opened.print_request.request_id);
+                else alert('เปิดโต๊ะแล้ว ส่งคิว QR ไปเครื่องพิมพ์แล้ว');
 
                 closeTableModal();
                 fetchData();
@@ -1704,7 +1701,8 @@ window.addEventListener('load', function(){ setTimeout(function(){ try{ window.p
             }, 200);
         }
 
-        function printTableQRCode(table) {
+        async function printTableQRCode(table) {
+ if(currentViewingSession){try{if(!NPXPrinting.load(VENDOR_ID,staffBranchId).enabled){await NPXStaffPrintRelay.browserPrint("table_qr",currentViewingSession.id,buildPrint80mmDocument);return;}await NPXStaff.call("queue_print",{session_id:currentViewingSession.id,kind:"table_qr",request_id:crypto.randomUUID()});alert("ส่งคิว QR ไปคอมแคชเชียร์แล้ว");return;}catch(e){alert(e.message);return;}}
             if (!table || !table.table_token) return alert('ไม่พบข้อมูล QR ของโต๊ะ');
             const orderUrl = getCurrentTableOrderUrl();
             const qr = new QRious({ value: orderUrl, size: 360, level:'M' });
@@ -1723,10 +1721,19 @@ window.addEventListener('load', function(){ setTimeout(function(){ try{ window.p
             printHtml80mm(`QR โต๊ะ ${table.table_name}`, body);
         }
 
-        function printCustomerBill(totalAmt) {
+        async function printCustomerBill(totalAmt) {
             if(Number(currentViewingSession?.running_timer_count||0)>0)return alert('กดหยุดบริการจับเวลาทั้งหมดก่อนพิมพ์บิลชำระเงิน');
             if (!currentViewingTable || !currentViewingSession) return alert('ไม่พบข้อมูลโต๊ะ');
             if (billDiscountDirty()) return alert('กรุณาบันทึกหรือล้างส่วนลดก่อนพิมพ์บิล');
+            try{if(!NPXPrinting.load(VENDOR_ID,staffBranchId).enabled){await NPXStaffPrintRelay.browserPrint('check_bill',currentViewingSession.id,buildPrint80mmDocument);return;}await NPXStaff.call('queue_print',{session_id:currentViewingSession.id,kind:'check_bill',request_id:crypto.randomUUID()});alert('ส่งคิวเช็คบิลแล้ว บันทึกผู้สั่งพิมพ์ในประวัติโต๊ะแล้ว');await refreshModalData(true);return;}catch(e){alert(e.message);return;}
+        }
+
+        // Retained browser receipt renderer; queued staff printing uses the server snapshot.
+        function legacyPrintCustomerBill(totalAmt) {
+            if(Number(currentViewingSession?.running_timer_count||0)>0)return alert('หยุดบริการจับเวลาก่อนพิมพ์บิล');
+            if(!currentViewingTable||!currentViewingSession)return alert('ไม่พบข้อมูลโต๊ะ');
+            if(billDiscountDirty())return alert('กรุณาบันทึกหรือล้างส่วนลดก่อนพิมพ์บิล');
+
 
             const rows = [];
             let calcTotal = 0;
@@ -1778,41 +1785,16 @@ window.addEventListener('load', function(){ setTimeout(function(){ try{ window.p
                 return false;
             }
 
-            const urlParams = new URLSearchParams(window.location.search);
-            if (urlParams.get('bypass_auth') === 'true') return true;
-
-            const sessionRaw = localStorage.getItem('staff_session');
-            if (!sessionRaw) {
-                forceLogout("กรุณาเข้าสู่ระบบก่อนใช้งาน");
-                return false;
-            }
-
             try {
-                const session = JSON.parse(sessionRaw);
-                if (session.role !== 'cashier') {
-                    forceLogout("คุณไม่มีสิทธิ์เข้าถึงหน้านี้ (สำหรับแคชเชียร์เท่านั้น)");
-                    return false;
-                }
-                
-                let query = supabaseClient.from('branches').select('cashier_pin').eq('merchant_id', session.vid);
-                if (session.bid && session.bid !== 'null') query = query.eq('id', session.bid);
-                else query = query.eq('branch_name', 'สาขาหลัก');
-
-                const { data, error } = await query.single();
-                if (error || !data || data.cashier_pin !== session.pin) {
-                    forceLogout("รหัสผ่านถูกเปลี่ยนแปลง กรุณาเข้าสู่ระบบใหม่");
-                    return false;
-                }
-
-                if (!authCheckTimer) {
-                    authCheckTimer = setInterval(verifyStaffSession, 5000);
-                }
+                const legacy=NPXStaff.credentials();
+                if(!NPXStaff.read()&&legacy.cashier_pin&&!legacy.branch_id){const {data}=await supabaseClient.from('branches').select('id').eq('merchant_id',VENDOR_ID).eq('branch_name','สาขาหลัก').single();if(data){const old=JSON.parse(localStorage.getItem('staff_session')||'{}');old.bid=data.id;localStorage.setItem('staff_session',JSON.stringify(old));}}
+                const c=await NPXStaff.context();
+                if(c.vendor_id!==VENDOR_ID||c.role!=='cashier')throw Error('ต้องมีสิทธิ์แคชเชียร์ของร้านนี้');
+                staffBranchId=c.branch_id;
+                if(NPXStaff.read())localStorage.setItem('staff_session',JSON.stringify({vid:c.vendor_id,bid:c.branch_id,role:c.role,line:true,name:c.actor_name}));
+                if(!authCheckTimer)authCheckTimer=setInterval(verifyStaffSession,30000);
                 return true;
-
-            } catch (e) {
-                forceLogout("ข้อมูลเซสชันไม่ถูกต้อง");
-                return false;
-            }
+            }catch(e){forceLogout(e.message);return false;}
         }
 
         function forceLogout(msg) {
@@ -1844,23 +1826,30 @@ window.addEventListener('load', function(){ setTimeout(function(){ try{ window.p
         });
 
 </script>
-<script src="printer-client.js?v=19"></script>
+<script src="printer-client.js?v=21"></script>
 <script>NPXPrinting.mountSettings(document.getElementById("npxPrinterSettings"),()=>({vendorId:VENDOR_ID,branchId:staffBranchId,client:supabaseClient}));</script>
-<script src="timed-services.js?v=17"></script>
+<script src="timed-services.js?v=21"></script>
 <script src="table-sales-core.js?v=14"></script>
 <script src="sales-category-core.js?v=16"></script>
 <script src="report-share.js"></script>
 <script src="daily-accounting-core.js?v=16"></script>
-<script src="table-sales.js?v=18"></script>
+<script src="table-sales.js?v=21"></script>
 <script>
 let cashierTableSalesReport=null;
 async function openCashierTableSales(){
     if(!await verifyStaffSession())return;
     if(!staffBranchId)return alert('กรุณากดเริ่มการทำงานและรอข้อมูลสาขาก่อนดูรายงาน');
-    if(!cashierTableSalesReport)cashierTableSalesReport=NPXTableSales.mount(document.getElementById('cashierTableSalesReport'),()=>({client:supabaseClient,vendorId:VENDOR_ID,branchId:staffBranchId,lockedBranch:true,cashierPin:JSON.parse(localStorage.getItem('staff_session')||'{}').pin,url:CONFIG.supabaseUrl,key:CONFIG.supabaseKey}));
+    if(!cashierTableSalesReport)cashierTableSalesReport=NPXTableSales.mount(document.getElementById('cashierTableSalesReport'),()=>({client:supabaseClient,vendorId:VENDOR_ID,branchId:staffBranchId,lockedBranch:true,staffToken:NPXStaff.read()?.staff_token,cashierPin:JSON.parse(localStorage.getItem('staff_session')||'{}').pin,url:CONFIG.supabaseUrl,key:CONFIG.supabaseKey}));
     else cashierTableSalesReport.refresh();
 }
 </script>
 </body>
 </html>
 
+
+<script>
+let staffRelayStarted=false;
+setInterval(()=>{if(!staffRelayStarted&&staffBranchId){staffRelayStarted=true;NPXStaffPrintRelay.start(()=>({vendorId:VENDOR_ID,branchId:staffBranchId}));const b=document.createElement('button');b.textContent='จัดการเมนูอาหาร';b.onclick=()=>NPXStaffMenu.open({client:supabaseClient,vendorId:VENDOR_ID});document.body.prepend(b);}},1500);
+async function refreshStaffPrintAudit(){try{await NPXStaffPrintRelay.badges(document.body);if(!currentViewingSession)document.getElementById('staffPrintAudit')?.replaceChildren();if(currentViewingSession){let panel=document.getElementById('staffPrintAudit');if(!panel){const target=document.getElementById('timedServicePanel')?.parentElement;if(!target)return;panel=document.createElement('section');panel.id='staffPrintAudit';target.append(panel);}await NPXStaffPrintRelay.history(panel,currentViewingSession.id);}}catch(e){console.warn(e.message);}}
+setInterval(refreshStaffPrintAudit,10000);window.addEventListener('npx-staff-prints',refreshStaffPrintAudit);
+</script>

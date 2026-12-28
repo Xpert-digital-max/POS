@@ -603,6 +603,8 @@
                 document.getElementById('branchName').innerText = tbData.branches ? tbData.branches.branch_name : 'สาขาหลัก'; 
                 document.getElementById('tableNameBadge').innerText = "โต๊ะ " + tableData.table_name; 
                 if (vendorData.allow_cash_payment === false) { document.getElementById('cashOptionContainer').style.display = 'none'; } 
+                const fixedSession=new URLSearchParams(location.search).get('session_id');
+                if(fixedSession){const {data:fixed,error:fixedError}=await supabaseClient.from('table_sessions').select('id,table_id,session_status').eq('id',fixedSession).eq('table_id',tableData.id).single();if(fixedError||!fixed||['closed','cancelled','canceled','rejected'].includes(fixed.session_status))throw Error('QR นี้เป็นรอบโต๊ะที่ปิดแล้ว กรุณาขอ QR ใหม่จากพนักงาน');}
                 // ใช้ RPC กลางเพื่อกันการเปิด Session ซ้ำของโต๊ะเดียว
                 const { data: sessionResult, error: sessionRpcError } = await supabaseClient.rpc('open_or_get_table_session', { p_table_token: tableToken });
                 if (sessionRpcError) throw sessionRpcError;
@@ -1001,7 +1003,7 @@
 
         async function loadMenu() { 
             const {data:timedMains,error:timedError}=await supabaseClient.from('main_categories').select('id,timed_service').eq('vendor_id',vendorData.id);if(timedError)throw timedError;timedMainCategories=new Set((timedMains||[]).filter(m=>m.timed_service).map(m=>m.id));
-            const { data: catData } = await supabaseClient.from('categories').select('*').eq('vendor_id', vendorData.id).order('created_at', { ascending: true }); categories = catData || []; 
+            const { data: catData } = await supabaseClient.from('categories').select('*').eq('vendor_id', vendorData.id).order('created_at', { ascending: true }); categories = (catData || []).filter(c=>!c.archived_at); 
             const { data: menuData } = await supabaseClient.from('menu_items').select('*').eq('vendor_id', vendorData.id).eq('is_available', true).order('created_at', { ascending: false }); menuItems = menuData || []; 
             renderCategoryTabs(); renderMenu('all'); 
         } 

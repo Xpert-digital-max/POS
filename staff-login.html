@@ -6,6 +6,7 @@
     <title>ระบบพนักงาน - เข้าสู่ระบบ</title>
     <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
     <script src="config.js"></script>
+<script src="staff-client.js?v21"></script>
     <style>
         body { font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif; margin: 0; background-color: #f0f2f5; display: flex; justify-content: center; align-items: center; height: 100vh; }
         .login-box { background: white; padding: 40px; border-radius: 12px; box-shadow: 0 8px 24px rgba(0,0,0,0.1); width: 100%; max-width: 350px; text-align: center; }
@@ -26,13 +27,15 @@
         <h2>👨‍🍳 ระบบพนักงาน</h2>
         <p id="storeNameDisplay">กรุณากรอกรหัส PIN เพื่อเข้าใช้งาน</p>
         
-        <div class="form-group">
+        <button class="btn" onclick="NPXStaff.start(new URLSearchParams(location.search).get('vid'))">เข้าสู่ระบบด้วย LINE</button>
+<p>เจ้าของร้านกำหนดตำแหน่งและสิทธิ์ให้แต่ละบัญชี LINE</p>
+<details><summary>PIN เดิม (เมื่อร้านยังอนุญาต)</summary><div class="form-group">
             <label>รหัสพนักงาน (PIN 4 หลัก)</label>
             <input type="password" id="pinInput" class="form-control" maxlength="4" placeholder="****" inputmode="numeric" onkeyup="if(event.key === 'Enter') checkLogin()">
         </div>
         
         <button class="btn" id="loginBtn" onclick="checkLogin()">เข้าสู่ระบบ</button>
-        <div id="errorMsg" class="error-msg">รหัส PIN ไม่ถูกต้อง</div>
+        </details><div id="errorMsg" class="error-msg">รหัส PIN ไม่ถูกต้อง</div>
     </div>
 
     <script>
@@ -93,10 +96,10 @@
 
                 if (pin === data.cashier_pin) {
                     // ล็อกอินสำเร็จ - แคชเชียร์ (บันทึกเซสชันและส่งไปหน้าแคชเชียร์ หรือหน้าที่กำหนด)
-                    saveSessionAndRedirect('cashier', data.cashier_pin);
+                    saveSessionAndRedirect('cashier', data.cashier_pin,data.id);
                 } else if (pin === data.kitchen_pin) {
                     // ล็อกอินสำเร็จ - ห้องครัว (บันทึกเซสชันและส่งไปหน้า KDS)
-                    saveSessionAndRedirect('kitchen', data.kitchen_pin);
+                    saveSessionAndRedirect('kitchen', data.kitchen_pin,data.id);
                 } else {
                     showError("รหัส PIN ไม่ถูกต้อง");
                 }
@@ -110,12 +113,12 @@
             btn.disabled = false;
         }
 
-        function saveSessionAndRedirect(role, pin) {
+        function saveSessionAndRedirect(role, pin,branchId) {
             // บันทึกข้อมูลเซสชันลงใน Local Storage ของเครื่องนี้
             const sessionData = {
                 role: role,
                 vid: urlVid,
-                bid: urlBid,
+                bid: branchId || urlBid,
                 pin: pin,
                 loginTime: new Date().getTime()
             };
@@ -159,3 +162,4 @@
     </script>
 </body>
 </html>
+
