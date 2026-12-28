@@ -14,7 +14,7 @@ BEGIN
  PERFORM public.staff_require(p_context,'manage_menu');
  IF resource NOT IN('menu_items','categories') OR method NOT IN('POST','PATCH','DELETE') THEN RAISE EXCEPTION 'คำสั่งจัดการเมนูไม่ถูกต้อง';END IF;
  IF query?'vendor_id' AND query->>'vendor_id'<>'eq.'||vendor THEN RAISE EXCEPTION 'ไม่ใช่ข้อมูลของร้านนี้';END IF;
- FOR k IN SELECT jsonb_object_keys(query) LOOP IF k NOT IN('id','vendor_id','select') THEN RAISE EXCEPTION 'เงื่อนไขจัดการเมนูไม่ถูกต้อง';END IF;END LOOP;
+ FOR k IN SELECT jsonb_object_keys(query) LOOP IF k NOT IN('id','vendor_id','select','columns') THEN RAISE EXCEPTION 'เงื่อนไขจัดการเมนูไม่ถูกต้อง';END IF;END LOOP;
  PERFORM id FROM public.table_sessions WHERE vendor_id=vendor AND session_status NOT IN('closed','cancelled','canceled','rejected') ORDER BY id FOR UPDATE;
  IF method='POST' THEN rows:=CASE WHEN jsonb_typeof(payload)='array' THEN payload ELSE jsonb_build_array(payload) END;
   IF jsonb_array_length(rows) NOT BETWEEN 1 AND 500 THEN RAISE EXCEPTION 'รายการเมนูมากเกินไป กรุณาแบ่งนำเข้า';END IF;

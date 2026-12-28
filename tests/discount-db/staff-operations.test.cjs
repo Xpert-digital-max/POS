@@ -31,8 +31,9 @@ const table=(await db.query("insert into restaurant_tables(vendor_id,branch_id,t
 await db.exec('set role service_role');
 const auth={owner_token:owner,branch_id:branch};
 const call=async(action,data={},a=auth)=>(await db.query('select staff_mobile_dispatch($1,$2,$3) r',[JSON.stringify(a),action,JSON.stringify(data)])).rows[0].r;
-const cat=(await call('catalog_mutation',{resource:'categories',method:'POST',body:{name:'Food'}}))[0];
+const cat=(await call('catalog_mutation',{resource:'categories',method:'POST',query:{columns:'"name"'},body:[{name:'Food'}]}))[0];
 const menu=(await call('catalog_mutation',{resource:'menu_items',method:'POST',body:{name:'Rice',price:99,category_id:cat.id}}))[0];
+const extraTable=await call('cashier_mutation',{resource:'restaurant_tables',method:'POST',query:{columns:'"vendor_id","branch_id","table_name","table_token"'},body:[{vendor_id:'V',branch_id:branch,table_name:'2',table_token:'extra-table'}]});assert.equal(extraTable[0].table_name,'2');
 const request=()=>crypto.randomUUID();
 let employee=(await db.query("select staff_manage_people($1,'save',$2,'2011794866') r",[owner,JSON.stringify({line_uid:uid,employee_name:'Waiter',branch_id:branch,role:'service',permissions:{}})])).rows[0].r;
 const login=(await db.query("select staff_exchange_line('V','2011794866',$1,'LINE') r",[uid])).rows[0].r;
