@@ -17,5 +17,6 @@ async function lineLogin(){
  }catch(e){msg.textContent=e.message;}
 }
 async function logout(){try{if(read())await call('logout');}finally{const vid=read()?.context?.vendor_id;sessionStorage.removeItem(key);localStorage.removeItem('staff_session');location.assign('staff-login.html?vid='+encodeURIComponent(vid||''));}}
-root.NPXStaff={read,credentials,call,context,start,lineLogin,logout,destination};
+function remember(result){if(result?.state!=='authenticated'||!result.staff_token||!result.context?.vendor_id)throw Error('ไม่พบสิทธิ์พนักงาน');sessionStorage.setItem(key,JSON.stringify(result));}
+root.NPXStaff={read,credentials,call,context,start,lineLogin,logout,destination,remember};
 })(typeof window!=='undefined'?window:globalThis);

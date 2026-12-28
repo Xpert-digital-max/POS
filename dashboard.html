@@ -9,7 +9,8 @@
     <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
     <script src="https://cdnjs.cloudflare.com/ajax/libs/qrious/4.0.2/qrious.min.js"></script>
     <script src="config.js"></script>
-<script src="staff-client.js?v21"></script>
+<script src="staff-client.js?v=21-switch"></script>
+<script src="staff-switch.js?v=21"></script>
 <script src="staff-transport.js?v21"></script>
 <script src="staff-owner.js?v21"></script>
     <script src="saas-line-auth.js?v=20"></script>
@@ -5597,3 +5598,5 @@ function openCatalogManager(){
 
 
 <script>NPXStaffOwner.mountWhenReady(()=>({owner_token:OWNER_TOKEN,vendor_id:vendorData?.id}));</script>
+
+<script>NPXStaffSwitch.mountBack(()=>({vendorId:vendorData?.id,role:'owner'}));</script>

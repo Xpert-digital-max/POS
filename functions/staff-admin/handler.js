@@ -13,11 +13,12 @@ export function createStaffHandler({url,key,channelId='2011794866',fetcher=fetch
   try{
    const raw=await req.text();if(raw.length>2000000)return json(413,{error:'REQUEST_TOO_LARGE'});const b=JSON.parse(raw);
    const auth={owner_token:b.owner_token,staff_token:b.staff_token,branch_id:b.branch_id,cashier_pin:b.cashier_pin};
-   if(b.action==='line_login'){
+   if(b.action==='line_login'||b.action==='staff_probe'){
     if(typeof b.id_token!=='string'||!b.id_token||b.id_token.length>16000||typeof b.vendor_id!=='string'||b.vendor_id.length>80)return json(400,{error:'ตรวจข้อมูล LINE และร้านค้า'});
     const r=await fetcher('https://api.line.me/oauth2/v2.1/verify',{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},body:new URLSearchParams({id_token:b.id_token,client_id:channelId}),redirect:'error',signal:AbortSignal.timeout(10000)});
     if(!r.ok)return json(401,{error:'กรุณาเข้า LINE ใหม่'});const c=await r.json();
     if(c.iss!=='https://access.line.me'||String(c.aud)!==channelId||!/^U[0-9a-f]{32}$/i.test(c.sub||'')||!Number.isFinite(c.exp)||c.exp*1000<=now())return json(401,{error:'กรุณาเข้า LINE ใหม่'});
+    if(b.action==='staff_probe')return json(200,{success:true,data:await rpc('staff_probe_line',{p_vendor:b.vendor_id,p_channel:channelId,p_uid:c.sub,p_issue:b.issue_session===true})});
     const result=await rpc('staff_exchange_line',{p_vendor:b.vendor_id,p_channel:channelId,p_uid:c.sub,p_name:String(c.name||'บัญชี LINE').slice(0,100)});return json(200,{success:true,data:result});
    }
    if(b.action==='people'){
@@ -26,7 +27,7 @@ export function createStaffHandler({url,key,channelId='2011794866',fetcher=fetch
    }
    if(b.action==='context')return json(200,{success:true,data:await rpc('staff_auth_context',{p_auth:auth})});
    if(b.action==='logout')return json(200,{success:true,data:await rpc('staff_end_session',{p_token:b.staff_token})});
-   const actions=['browser_print','kitchen_orders','bootstrap','table_detail','open_table','order_food','queue_print','print_history','claim_print','finish_print','prepare_transfer','cancel_transfer','reserve_slip','submit_slip','cashier_mutation','catalog_mutation','authorize','branch_prints'];
+   const actions=['queue_order_print','browser_print','kitchen_orders','bootstrap','table_detail','open_table','order_food','queue_print','print_history','claim_print','finish_print','prepare_transfer','cancel_transfer','reserve_slip','submit_slip','cashier_mutation','catalog_mutation','authorize','branch_prints'];
    if(!actions.includes(b.action))return json(400,{error:'คำสั่งไม่ถูกต้อง'});
    const data=b.data||{};
    if(b.action==='reserve_slip'){

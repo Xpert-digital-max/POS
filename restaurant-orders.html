@@ -7,7 +7,8 @@
     <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
     <script src="https://cdnjs.cloudflare.com/ajax/libs/qrious/4.0.2/qrious.min.js"></script>
     <script src="config.js"></script>
-<script src="staff-client.js?v21"></script>
+<script src="staff-client.js?v=21-switch"></script>
+<script src="staff-switch.js?v=21"></script>
 <script src="staff-transport.js?v21"></script>
 <script src="staff-print-relay.js?v21"></script>
 <script src="catalog-manager.js?v=21"></script>
@@ -250,6 +251,8 @@
                 npxLastPrintMessage || 'รอออเดอร์ใหม่ • ตัวช่วยบน Windows ต้องเปิดค้างไว้'));
         }
         function queueAutomaticKitchenPrint(order) {
+            // Staff mobile orders already have an atomic relay job; do not start a second dispatcher.
+            if(Array.isArray(order.items)&&order.items.some(item=>item.ordered_by_staff))return;
             if (!isAutoPrint || printedOrderIds.includes(order.id) || npxPrintingOrders.has(order.id) || npxPrintErrors.has(order.id)) return;
             npxPrintingOrders.add(order.id);
             renderAutomaticPrintStatus();
@@ -1849,7 +1852,9 @@ async function openCashierTableSales(){
 
 <script>
 let staffRelayStarted=false;
-setInterval(()=>{if(!staffRelayStarted&&staffBranchId){staffRelayStarted=true;NPXStaffPrintRelay.start(()=>({vendorId:VENDOR_ID,branchId:staffBranchId}));const b=document.createElement('button');b.textContent='จัดการเมนูอาหาร';b.onclick=()=>NPXStaffMenu.open({client:supabaseClient,vendorId:VENDOR_ID});document.body.prepend(b);}},1500);
+setInterval(()=>{if(!staffRelayStarted&&staffBranchId){staffRelayStarted=true;NPXStaffPrintRelay.start(()=>({vendorId:VENDOR_ID,branchId:staffBranchId,client:supabaseClient}));const b=document.createElement('button');b.textContent='จัดการเมนูอาหาร';b.onclick=()=>NPXStaffMenu.open({client:supabaseClient,vendorId:VENDOR_ID});document.body.prepend(b);}},1500);
 async function refreshStaffPrintAudit(){try{await NPXStaffPrintRelay.badges(document.body);if(!currentViewingSession)document.getElementById('staffPrintAudit')?.replaceChildren();if(currentViewingSession){let panel=document.getElementById('staffPrintAudit');if(!panel){const target=document.getElementById('timedServicePanel')?.parentElement;if(!target)return;panel=document.createElement('section');panel.id='staffPrintAudit';target.append(panel);}await NPXStaffPrintRelay.history(panel,currentViewingSession.id);}}catch(e){console.warn(e.message);}}
 setInterval(refreshStaffPrintAudit,10000);window.addEventListener('npx-staff-prints',refreshStaffPrintAudit);
 </script>
+
+<script>NPXStaffSwitch.mountBack(()=>({vendorId:VENDOR_ID,branchId:staffBranchId,role:'cashier'}));</script>

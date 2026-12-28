@@ -33,3 +33,4 @@ for(const branch of [null,'MAIN','SUB'])test('legacy occupied tables stay availa
 });
 
 test('table names sort by numeric suffix instead of lexical digit order',()=>{const x=setup(async()=>({status:'sent'}));const sorted=x.ctx.sortTableNames(['โต๊ะ10','โต๊ะ2','โต๊ะ1','A12','A2'].map(table_name=>({table_name})));assert.deepEqual(Array.from(sorted,x=>x.table_name),['โต๊ะ1','โต๊ะ2','โต๊ะ10','A2','A12']);});
+test('staff mobile orders use their atomic relay queue rather than a second polling dispatcher',async()=>{let calls=0;const x=setup(async()=>{calls++;return{status:'sent'};});x.ctx.queueAutomaticKitchenPrint({id:'STAFF',items:[{name:'Rice',qty:1,ordered_by_staff:'Waiter'}]});await flush();assert.equal(calls,0);});

@@ -67,6 +67,7 @@ BEGIN
  END LOOP;
  IF subtotal<0 THEN RAISE EXCEPTION 'ยอดอาหารต้องมากกว่า 0';END IF;
  result:=public.add_table_order(s.id,items,subtotal)::jsonb;IF coalesce((result->>'success')::boolean,false) IS NOT TRUE THEN RAISE EXCEPTION '%',result->>'message';END IF;
+ PERFORM public.staff_queue_order_print(p_context,(result->>'order_id')::uuid,p_request);
  PERFORM public.staff_log(p_context,'staff_order',s.id,jsonb_build_object('request_id',p_request,'input',p_rows,'result',result));RETURN result;
 END $$;
 CREATE UNIQUE INDEX staff_order_request_once ON public.staff_action_log(vendor_id,(details->>'request_id')) WHERE action='staff_order';
@@ -106,6 +107,8 @@ BEGIN
    'slips',CASE WHEN c->>'role' IN('owner','cashier') THEN coalesce((SELECT jsonb_agg(to_jsonb(r) ORDER BY r.created_at DESC) FROM public.staff_slip_submissions r WHERE r.table_session_id=s.id AND r.vendor_id=vendor),'[]'::jsonb) ELSE coalesce((SELECT jsonb_agg(to_jsonb(r)-'result' ORDER BY r.created_at DESC) FROM public.staff_slip_submissions r WHERE r.table_session_id=s.id AND r.member_id=(c->>'member_id')::uuid),'[]'::jsonb) END);
  ELSIF p_action='order_food' THEN
   RETURN public.staff_order_food(c,(p_data->>'session_id')::uuid,p_data->'items',(p_data->>'request_id')::uuid);
+ ELSIF p_action='queue_order_print' THEN
+  RETURN public.staff_queue_order_print(c,(p_data->>'order_id')::uuid,(p_data->>'request_id')::uuid);
  ELSIF p_action='queue_print' THEN
   RETURN public.staff_queue_print(c,(p_data->>'session_id')::uuid,p_data->>'kind',(p_data->>'request_id')::uuid);
  ELSIF p_action='browser_print' THEN
