@@ -35,7 +35,7 @@ BEGIN
  END IF;
  IF method NOT IN('POST','PATCH','DELETE') THEN RAISE EXCEPTION 'คำสั่งไม่ถูกต้อง';END IF;
  IF q?'vendor_id' AND q->>'vendor_id'<>'eq.'||vendor THEN RAISE EXCEPTION 'ไม่ใช่ข้อมูลของร้านนี้';END IF;
- FOR k IN SELECT jsonb_object_keys(q) LOOP IF k NOT IN('id','vendor_id','select','items') THEN RAISE EXCEPTION 'เงื่อนไขไม่ถูกต้อง';END IF;END LOOP;
+ FOR k IN SELECT jsonb_object_keys(q) LOOP IF k NOT IN('id','vendor_id','select','items','columns') THEN RAISE EXCEPTION 'เงื่อนไขไม่ถูกต้อง';END IF;END LOOP;
  IF resource='restaurant_tables' THEN
   PERFORM public.staff_require(c,'manage_tables');
   IF method='POST' THEN
