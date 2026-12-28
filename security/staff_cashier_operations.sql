@@ -1,5 +1,5 @@
 -- Existing cashier screens retain their mutation shapes; authorization is server-side.
-CREATE FUNCTION public.staff_cashier_mutation(p_context jsonb,p_data jsonb) RETURNS jsonb LANGUAGE plpgsql SECURITY INVOKER SET search_path='' AS $$
+CREATE OR REPLACE FUNCTION public.staff_cashier_mutation(p_context jsonb,p_data jsonb) RETURNS jsonb LANGUAGE plpgsql SECURITY INVOKER SET search_path='' AS $$
 DECLARE c jsonb:=p_context;vendor text:=p_context->>'vendor_id';branch uuid:=(p_context->>'branch_id')::uuid;resource text:=p_data->>'resource';method text:=p_data->>'method';q jsonb:=coalesce(p_data->'query','{}');body jsonb:=p_data->'body';ids uuid[];ident uuid;s public.table_sessions;o public.table_orders;t public.restaurant_tables;r jsonb;k text;olditem jsonb;newitem jsonb;nextitems jsonb:='[]';n integer;status text;
 BEGIN
  IF resource LIKE 'rpc/%' THEN
@@ -35,7 +35,8 @@ BEGIN
  END IF;
  IF method NOT IN('POST','PATCH','DELETE') THEN RAISE EXCEPTION 'คำสั่งไม่ถูกต้อง';END IF;
  IF q?'vendor_id' AND q->>'vendor_id'<>'eq.'||vendor THEN RAISE EXCEPTION 'ไม่ใช่ข้อมูลของร้านนี้';END IF;
- FOR k IN SELECT jsonb_object_keys(q) LOOP IF k NOT IN('id','vendor_id','select','items','columns') THEN RAISE EXCEPTION 'เงื่อนไขไม่ถูกต้อง';END IF;END LOOP;
+ FOR k IN SELECT jsonb_object_keys(q) LOOP IF k NOT IN('id','vendor_id','select','items','columns','table_session_id') THEN RAISE EXCEPTION 'เงื่อนไขไม่ถูกต้อง';END IF;END LOOP;
+ IF q?'table_session_id' AND resource<>'table_orders' THEN RAISE EXCEPTION 'เงื่อนไขบิลใช้ได้เฉพาะรายการอาหาร';END IF;
  IF resource='restaurant_tables' THEN
   PERFORM public.staff_require(c,'manage_tables');
   IF method='POST' THEN
@@ -61,7 +62,9 @@ BEGIN
  ids:=public.staff_filter_ids(q);IF cardinality(ids)<>1 OR method<>'PATCH' THEN RAISE EXCEPTION 'แก้ได้ครั้งละหนึ่งรายการ';END IF;ident:=ids[1];
  IF resource='table_orders' THEN
   SELECT * INTO o FROM public.table_orders WHERE id=ident AND vendor_id=vendor;
-  IF NOT FOUND THEN RAISE EXCEPTION 'ไม่พบออเดอร์';END IF;ident:=o.table_session_id;
+  IF NOT FOUND THEN RAISE EXCEPTION 'ไม่พบออเดอร์';END IF;
+  IF q?'table_session_id' AND q->>'table_session_id' IS DISTINCT FROM 'eq.'||o.table_session_id::text THEN RETURN '[]'::jsonb;END IF;
+  ident:=o.table_session_id;
  ELSIF resource='table_service_requests' THEN
   SELECT table_session_id INTO ident FROM public.table_service_requests WHERE id=ident AND vendor_id=vendor;
  END IF;
