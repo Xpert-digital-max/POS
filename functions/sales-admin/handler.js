@@ -34,10 +34,11 @@ export function createSalesHandler({url,key,fetcher=fetch,core=globalThis.NPXTab
    if(uuid(b.owner_token)){
     let v;try{v=await rest('rpc/owner_get_vendor',{}, {p_token:b.owner_token});}catch(e){return json(401,{error:'กรุณาเข้าสู่ระบบเจ้าของร้านใหม่'});}if(!v?.id)return json(401,{error:'กรุณาเข้าสู่ระบบเจ้าของร้านใหม่'});vendor=v.id;actor='owner';isOwner=true;
    }else{
-    if(!uuid(b.branch_id)||typeof b.pin!=='string'||!b.pin.length||b.pin.length>100)return json(401,{error:'กรุณาเข้าสู่ระบบแคชเชียร์ใหม่'});
-    const rows=await rest('branches',{id:'eq.'+b.branch_id,select:'id,merchant_id,cashier_pin'});const branch=rows[0];
-    if(!branch?.cashier_pin||String(branch.cashier_pin)!==b.pin)return json(401,{error:'รหัสพนักงานไม่ถูกต้อง'});
-    vendor=branch.merchant_id;lockedBranch=branch.id;actor='cashier';
+    const permission=['service_timers','timer_start','timer_stop','timer_cancel'].includes(b.action)?'manage_timers':['close_day','daily_save','daily_void','resolve','debtor','collect'].includes(b.action)?'close_day':'view_reports';
+    if(!uuid(b.staff_token)&&!(uuid(b.branch_id)&&typeof b.pin==='string'&&b.pin.length>0&&b.pin.length<=100))return json(401,{error:'กรุณาเข้าสู่ระบบแคชเชียร์ใหม่'});
+    let ctx;try{ctx=await rest('rpc/staff_mobile_dispatch',{}, {p_auth:{staff_token:b.staff_token,branch_id:b.branch_id,cashier_pin:b.pin},p_action:'authorize',p_data:{permission}});}catch(e){return json(401,{error:e.message});}
+    if(typeof ctx.vendor_id!=='string'||!uuid(ctx.branch_id)||typeof ctx.actor_name!=='string')return json(401,{error:'เซสชันพนักงานไม่ถูกต้อง'});
+    vendor=ctx.vendor_id;lockedBranch=ctx.branch_id;actor=ctx.actor_name;
    }
    const bid=lockedBranch||b.branch_id||null;
    if(bid){if(!uuid(bid))throw Error('เลือกสาขาก่อน');const owned=await rest('branches',{id:'eq.'+bid,merchant_id:'eq.'+vendor,select:'id'});if(!owned.length)return json(403,{error:'ไม่มีสิทธิ์ในสาขานี้'});}

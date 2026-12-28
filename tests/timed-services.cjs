@@ -12,7 +12,7 @@ test('hourly service ceiling, minimum hour and entered Bangkok date/time',()=>{
 });
 test('timer endpoints derive merchant, branch, actor and price from verified server context',async()=>{
  const{createSalesHandler}=await modulePromise;const calls=[];
- const h=createSalesHandler({url:'https://db.test',key:'SERVER',fetcher:async(url,o)=>{const u=new URL(url);if(u.pathname.endsWith('/branches'))return Response.json([{id:id(1),merchant_id:'OWNED',cashier_pin:'2468'}]);calls.push({path:u.pathname,args:JSON.parse(o.body)});return Response.json({state:'running'});}});
+ const h=createSalesHandler({url:'https://db.test',key:'SERVER',fetcher:async(url,o)=>{const u=new URL(url);if(u.pathname.endsWith('/staff_mobile_dispatch'))return JSON.parse(o.body).p_auth.cashier_pin==='wrong'?Response.json({message:'PIN ไม่ถูกต้อง'},{status:403}):Response.json({vendor_id:'OWNED',branch_id:id(1),actor_name:'cashier'});if(u.pathname.endsWith('/branches'))return Response.json([{id:id(1)}]);calls.push({path:u.pathname,args:JSON.parse(o.body)});return Response.json({state:'running'});}});
  const base={branch_id:id(1),pin:'2468',session_id:id(2),vendor_id:'FOREIGN',hourly_rate:1,actor:'admin'};
  for(const action of ['service_timers','timer_start','timer_stop','timer_cancel']){
   const r=await h(req({...base,action,item_id:id(3),request_id:id(4),timer_id:id(5),started_at:'2026-12-26T03:00:00Z',reason:'เริ่มผิด'}));assert.equal(r.status,200);const c=calls.at(-1);assert.equal(c.args.p_vendor,'OWNED');assert.equal(c.args.p_branch,id(1));assert.equal(c.args.p_session,id(2));assert(!JSON.stringify(c.args).includes('FOREIGN'));assert(!('hourly_rate'in c.args));if(action!=='service_timers')assert.equal(c.args.p_actor,'cashier');

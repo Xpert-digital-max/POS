@@ -168,6 +168,13 @@
         });
         init();
     }
-    root.NPXPrinting={load,split,privateIP,printOrder,mountSettings};
+    async function printDocument(id,image,context){
+        const settings=load(context.vendorId,context.branchId);
+        if(!settings.enabled)throw new Error('เปิดการพิมพ์ตรงก่อน');
+        const destination=settings.usb?.trim()?{type:'usb',name:settings.usb}:privateIP(settings.ip)?{type:'lan',ip:settings.ip,port:settings.port}:null;
+        if(!destination)throw new Error('เลือกเครื่องพิมพ์ USB หรือกรอก IP ก่อน');
+        return bridge('/print',{jobs:[{jobId:'staff_print:'+id,destination,image}]});
+    }
+    root.NPXPrinting={load,split,privateIP,printOrder,mountSettings,printDocument};
     if(typeof module!=='undefined')module.exports=root.NPXPrinting;
 })(typeof window!=='undefined'?window:globalThis);

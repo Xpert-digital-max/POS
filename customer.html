@@ -8,6 +8,8 @@
     <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
     <script src="https://cdnjs.cloudflare.com/ajax/libs/qrious/4.0.2/qrious.min.js"></script>
     <script src="config.js"></script>
+<script src="staff-client.js?v=21-switch"></script>
+<script src="staff-switch.js?v=21"></script>
     <style>
         /* Admin suspension hides the complete storefront, including open modals. */
         body[data-npx-store-unavailable="true"] > :not(#storeUnavailableMessage):not(script) { display: none !important; }
@@ -583,6 +585,7 @@ async function npxReadTakeawayFriendship() {
   if(!uid){const profile=await npxFriendTimeout(liff.getProfile());uid=profile?.userId || '';}
   if(typeof uid!=='string' || !uid.trim())throw new Error('ยังยืนยันบัญชี LINE สำหรับรับคิวไม่ได้');
   customerUid=uid.trim();
+  void NPXStaffSwitch.check({vendorId,branchId,ref:influencerRef});
   // An unavailable friendship API must not repeatedly force login/add-friend dialogs.
   try {
     const result=await npxFriendTimeout(liff.getFriendship());
@@ -803,6 +806,7 @@ window.addEventListener('pageshow',event=>{if(event.persisted)void npxRecheckTak
                 void lineReady.then(async ready=>{
                     const requested=npxTakeawayLoginIntent();
                     if(!ready)return;
+                    void NPXStaffSwitch.check({vendorId,branchId,ref:influencerRef});
                     const authenticated=await npxEnsureTakeawayFriendship(false,false);
                     if(requested){
                         if(authenticated)await npxContinueTakeawayCheckout();
@@ -1718,3 +1722,4 @@ async function handleInfluencerShare() {
     </script>
 </body>
 </html>
+
