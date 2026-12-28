@@ -35,9 +35,32 @@ const cat=(await call('catalog_mutation',{resource:'categories',method:'POST',qu
 const menu=(await call('catalog_mutation',{resource:'menu_items',method:'POST',body:{name:'Rice',price:99,category_id:cat.id}}))[0];
 const extraTable=await call('cashier_mutation',{resource:'restaurant_tables',method:'POST',query:{columns:'"vendor_id","branch_id","table_name","table_token"'},body:[{vendor_id:'V',branch_id:branch,table_name:'2',table_token:'extra-table'}]});assert.equal(extraTable[0].table_name,'2');
 const request=()=>crypto.randomUUID();
+
+// Match the cashier screen's exact optimistic PATCH, including its bill filter.
+await db.query("update branches set cashier_pin='TEST-CASHIER' where id=$1",[branch]);
+const cashier={branch_id:branch,cashier_pin:'TEST-CASHIER'};
+const deleteSession=(await call('open_table',{table_id:extraTable[0].id,request_id:request()},cashier)).session_id;
+const deleteOrder=await call('order_food',{session_id:deleteSession,request_id:request(),items:[{id:menu.id,qty:1},{id:menu.id,qty:2}]},cashier);
+let beforeDelete=(await call('table_detail',{session_id:deleteSession},cashier)).orders[0];
+const removeData=()=>({resource:'table_orders',method:'PATCH',query:{id:'eq.'+beforeDelete.id,vendor_id:'eq.V',table_session_id:'eq.'+deleteSession,items:'eq.'+JSON.stringify(beforeDelete.items),select:'id'},body:{items:beforeDelete.items.map((i,n)=>({...i,status:n===0?'rejected':(i.status||'pending'),...(n===0?{reject_reason:'Customer cancelled'}:{})})),order_status:beforeDelete.order_status}});
+await assert.rejects(()=>call('cashier_mutation',removeData(),{branch_id:other,cashier_pin:'WRONG'}),/สิทธิ์/);
+const mismatch=removeData();mismatch.query.table_session_id='eq.'+request();assert.deepEqual(await call('cashier_mutation',mismatch,cashier),[]);
+const stale=removeData();stale.query.items='eq.[]';assert.deepEqual(await call('cashier_mutation',stale,cashier),[]);
+const tampered=removeData();tampered.body.items[1].price=1;await assert.rejects(()=>call('cashier_mutation',tampered,cashier),/ราคา/);
+const unknown=removeData();unknown.query.unknown='eq.x';await assert.rejects(()=>call('cashier_mutation',unknown,cashier),/เงื่อนไข/);
+const removed=await call('cashier_mutation',removeData(),cashier);assert.equal(removed[0].id,beforeDelete.id);
+assert.equal((await call('table_detail',{session_id:deleteSession},cashier)).session.bill_amount,198);
+assert.deepEqual(await call('cashier_mutation',removeData(),cashier),[]); // Original snapshot cannot delete twice.
+beforeDelete=(await call('table_detail',{session_id:deleteSession},cashier)).orders[0];
+const last=removeData();last.body.items=beforeDelete.items.map(i=>({...i,status:'rejected',reject_reason:'Customer cancelled'}));last.body.order_status='cancelled';
+await call('cashier_mutation',last,cashier);assert.equal((await call('table_detail',{session_id:deleteSession},cashier)).session.bill_amount,0);
+assert.equal((await db.query("select count(*) n from staff_action_log where entity_id=$1 and action='cashier_table_orders'",[deleteSession])).rows[0].n,2);
+const fixtureDevice=request();for(;;){const queued=(await call('claim_print',{device_id:fixtureDevice},cashier)).job;if(!queued)break;await call('finish_print',{id:queued.id,device_id:fixtureDevice,claim_id:queued.claim_id,sent:true},cashier);}
+
 let employee=(await db.query("select staff_manage_people($1,'save',$2,'2011794866') r",[owner,JSON.stringify({line_uid:uid,employee_name:'Waiter',branch_id:branch,role:'service',permissions:{}})])).rows[0].r;
 const login=(await db.query("select staff_exchange_line('V','2011794866',$1,'LINE') r",[uid])).rows[0].r;
 const staff={staff_token:login.staff_token};
+await assert.rejects(()=>call('cashier_mutation',last,staff),/สิทธิ์|แคชเชียร์/);
 await assert.rejects(()=>call('catalog_mutation',{resource:'menu_items',method:'PATCH',query:{id:'eq.'+menu.id},body:{price:1}},staff),/แคชเชียร์/);
 const opened=await call('open_table',{table_id:table,request_id:request()},staff),sid=opened.session_id;
 assert.equal(opened.print_request.kind,'table_qr');
