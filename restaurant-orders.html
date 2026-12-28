@@ -7,6 +7,7 @@
     <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
     <script src="https://cdnjs.cloudflare.com/ajax/libs/qrious/4.0.2/qrious.min.js"></script>
     <script src="config.js"></script>
+<script src="print-recovery.js?v=23"></script>
 <script src="staff-client.js?v=21-switch"></script>
 <script src="staff-switch.js?v=21"></script>
 <script src="staff-transport.js?v21"></script>
@@ -239,21 +240,56 @@
         let npxPrinterContextBranch = null;
         function renderAutomaticPrintStatus() {
             const el=document.getElementById('npxPrintStatus');if(!el)return;
-            const failures=Array.from(npxPrintErrors.values());
+            const failures=Array.from(npxPrintErrors.entries()).map(([id,error])=>({id,...error}));
+            const uncertain=failures.filter(e=>NPXPrintRecovery.needsReview(e.message)).length;
             el.style.whiteSpace='pre-line';
             el.style.color=failures.length || npxPrintFetchError ? '#b71c1c':'#333';
             el.style.fontWeight=failures.length || npxPrintFetchError ? 'bold':'normal';
             const mode=isAutoPrint?'เปิดพิมพ์อัตโนมัติ':'ปิดพิมพ์อัตโนมัติ';
             const progress=npxPrintingOrders.size?' • กำลังส่ง '+npxPrintingOrders.size+' ออเดอร์':'';
             el.textContent=mode+progress+'\n'+(npxPrintFetchError || (failures.length ?
-                'ส่งพิมพ์ไม่สำเร็จ '+failures.length+' ออเดอร์:\n'+failures.slice(0,3).map(e=>e.label+': '+e.message).join('\n')+
-                '\nแก้การตั้งค่าแล้วกด บันทึกเครื่องพิมพ์ หรือลองส่งบิลที่ยังไม่สำเร็จอีกครั้ง' :
+                'มีรายการพิมพ์ต้องตรวจสอบ '+failures.length+' ออเดอร์'+(uncertain?' • ไม่ทราบผล '+uncertain+' ออเดอร์':'')+
+                '\nรายการใหม่ยังพิมพ์ตามปกติเมื่อเปิดระบบ กรุณาจัดการรายการด้านล่างแยกแต่ละใบ' :
                 npxLastPrintMessage || 'รอออเดอร์ใหม่ • ตัวช่วยบน Windows ต้องเปิดค้างไว้'));
+            NPXPrintRecovery.render(el,failures,{
+                busy:id=>npxPrintingOrders.has(id),hasOrder:id=>newOrders.some(o=>o.id===id),
+                confirmPrinted:confirmKitchenPrintReceived,reprint:reprintFailedKitchenOrder,retry:retryKitchenPrintOrder,
+                error:error=>alert('จัดการพิมพ์ไม่สำเร็จ: '+error.message)
+            });
         }
-        function queueAutomaticKitchenPrint(order) {
+        function markKitchenPrintHandled(order,action) {
+            let stored=[];try{const value=JSON.parse(localStorage.getItem('printed_orders') || '[]');if(Array.isArray(value))stored=value;}catch(_){}
+            printedOrderIds=[...new Set([...stored,...printedOrderIds,order.id])].slice(-500);
+            let warning='';
+            try{localStorage.setItem('printed_orders',JSON.stringify(printedOrderIds));}catch(_){warning=' • บันทึกในเบราว์เซอร์ไม่ได้ ตรวจใบจริงก่อนพิมพ์ซ้ำ';}
+            try{NPXPrintRecovery.record(localStorage,{vendorId:VENDOR_ID,branchId:order.branch_id || staffBranchId,orderId:order.id,action,
+                actor:typeof NPXStaff!=='undefined'?NPXStaff.read()?.context?.actor_name:undefined});}catch(_){warning=' • บันทึกในเบราว์เซอร์ไม่ได้ ตรวจใบจริงก่อนพิมพ์ซ้ำ';}
+            npxPrintErrors.delete(order.id);
+            npxLastPrintMessage=(action==='confirmed_received'?'ยืนยันรับใบ '+(order.displayTitle || order.id)+' แล้ว — ไม่ได้ส่งพิมพ์เพิ่ม':'ส่งพิมพ์ใหม่เฉพาะ '+(order.displayTitle || order.id)+' แล้ว — ตรวจรับกระดาษที่เครื่อง')+warning;
+            renderAutomaticPrintStatus();
+        }
+        function confirmKitchenPrintReceived(id) {
+            if(npxPrintingOrders.has(id))return;
+            const error=npxPrintErrors.get(id);if(!error)return;
+            if(!confirm('ยืนยันว่าใบออเดอร์ '+error.label+' ออกครบทุกเครื่องและครัวได้รับแล้วใช่ไหม? ปุ่มนี้จะไม่สั่งพิมพ์เพิ่ม'))return;
+            const order=newOrders.find(o=>o.id===id) || {id,branch_id:error.branchId,displayTitle:error.label};
+            markKitchenPrintHandled(order,'confirmed_received');
+        }
+        async function reprintFailedKitchenOrder(id) {
+            if(npxPrintingOrders.has(id))return;
+            const order=newOrders.find(o=>o.id===id);if(!order)return alert('ออเดอร์นี้ไม่อยู่ในคิวปัจจุบันแล้ว กรุณาตรวจประวัติโต๊ะ');
+            await printKitchenTicket(encodeURIComponent(JSON.stringify(order)),false);
+        }
+        function retryKitchenPrintOrder(id) {
+            if(npxPrintingOrders.has(id))return;
+            const error=npxPrintErrors.get(id);if(!error || NPXPrintRecovery.needsReview(error.message))return;
+            const order=newOrders.find(o=>o.id===id);if(!order)return;
+            npxPrintErrors.delete(id);queueAutomaticKitchenPrint(order,{force:true});
+        }
+        function queueAutomaticKitchenPrint(order,options={}) {
             // Staff mobile orders already have an atomic relay job; do not start a second dispatcher.
             if(Array.isArray(order.items)&&order.items.some(item=>item.ordered_by_staff))return;
-            if (!isAutoPrint || printedOrderIds.includes(order.id) || npxPrintingOrders.has(order.id) || npxPrintErrors.has(order.id)) return;
+            if ((!isAutoPrint && options?.force!==true) || printedOrderIds.includes(order.id) || npxPrintingOrders.has(order.id) || npxPrintErrors.has(order.id)) return;
             npxPrintingOrders.add(order.id);
             renderAutomaticPrintStatus();
             Promise.resolve().then(() => NPXPrinting.printOrder(order, {
@@ -274,14 +310,14 @@
             }).finally(() => {npxPrintingOrders.delete(order.id);renderAutomaticPrintStatus();});
         }
         function retryAutomaticKitchenPrint() {
-            npxPrintErrors.clear();
-            newOrders.forEach(queueAutomaticKitchenPrint);
+            for(const id of Array.from(npxPrintErrors.keys()))retryKitchenPrintOrder(id);
+            if(Array.from(npxPrintErrors.values()).some(e=>NPXPrintRecovery.needsReview(e.message)))npxLastPrintMessage='รายการไม่ทราบผลต้องตรวจใบจริงและเลือกจัดการทีละใบ';
             renderAutomaticPrintStatus();
         }
         window.addEventListener('npx-printer-settings-saved',event=>{
             const detail=event.detail || {};
             if(detail.vendorId!==VENDOR_ID)return;
-            for(const [id,error] of npxPrintErrors)if(String(error.branchId || '')===String(detail.branchId || ''))npxPrintErrors.delete(id);
+            for(const [id,error] of npxPrintErrors)if(String(error.branchId || '')===String(detail.branchId || '') && !NPXPrintRecovery.needsReview(error.message))npxPrintErrors.delete(id);
             newOrders.filter(o=>String(o.branch_id || staffBranchId || '')===String(detail.branchId || '')).forEach(queueAutomaticKitchenPrint);
             renderAutomaticPrintStatus();
         });
@@ -470,7 +506,7 @@
         function toggleAutoPrint() {
             isAutoPrint = document.getElementById('autoPrintToggle').checked;
             localStorage.setItem('auto_print_kitchen', isAutoPrint);
-            if (isAutoPrint) { npxPrintErrors.clear(); newOrders.forEach(queueAutomaticKitchenPrint); }
+            if (isAutoPrint) { for(const [id,error] of npxPrintErrors)if(!NPXPrintRecovery.needsReview(error.message))npxPrintErrors.delete(id); newOrders.forEach(queueAutomaticKitchenPrint); }
             renderAutomaticPrintStatus();
         }
 
@@ -1205,9 +1241,17 @@
         async function printKitchenTicket(encodedOrder, isCancel) {
             const order = JSON.parse(decodeURIComponent(encodedOrder));
             if (NPXPrinting.load(VENDOR_ID,order.branch_id || staffBranchId).enabled) {
+                if(isCancel){try{await NPXPrinting.printOrder(order,{vendorId:VENDOR_ID,branchId:order.branch_id || staffBranchId,client:supabaseClient},{manual:true,isCancel:true});}catch(err){alert('ส่งพิมพ์ไม่สำเร็จ: '+err.message);}return;}
+                if(npxPrintingOrders.has(order.id))return alert('ออเดอร์นี้กำลังส่งพิมพ์ กรุณารอผลก่อน');
+                const previous=npxPrintErrors.get(order.id);
+                if(!isCancel && previous && NPXPrintRecovery.needsReview(previous.message) && !confirm('พิมพ์ใหม่เฉพาะ '+previous.label+' ใช่ไหม? ครั้งก่อนอาจมีกระดาษออกบางเครื่องแล้ว ให้ตรวจทุกเครื่องก่อนกดยืนยัน'))return;
+                npxPrintingOrders.add(order.id);renderAutomaticPrintStatus();
                 try {
-                    await NPXPrinting.printOrder(order,{vendorId:VENDOR_ID,branchId:order.branch_id || staffBranchId,client:supabaseClient},{manual:true,isCancel});
+                    const result=await NPXPrinting.printOrder(order,{vendorId:VENDOR_ID,branchId:order.branch_id || staffBranchId,client:supabaseClient},{manual:true,isCancel});
+                    if(result?.status!=='sent')throw Error('ยังไม่ยืนยันรับงานพิมพ์ ไม่ล้างรายการที่ค้าง');
+                    if(!isCancel)markKitchenPrintHandled(order,'manual_reprint_sent');
                 } catch (err) { alert('ส่งพิมพ์ไม่สำเร็จ: '+err.message); }
+                finally {npxPrintingOrders.delete(order.id);renderAutomaticPrintStatus();}
                 return;
             }
             const tableName = order.displayTitle || (order.restaurant_tables ? order.restaurant_tables.table_name : '-');
