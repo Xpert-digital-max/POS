@@ -11,7 +11,7 @@
 <script src="staff-client.js?v=21-switch"></script>
 <script src="staff-switch.js?v=21"></script>
 <script src="staff-transport.js?v21"></script>
-<script src="staff-print-relay.js?v21"></script>
+<script src="staff-print-relay.js?v=25"></script>
 <script src="catalog-manager.js?v=21"></script>
 <script src="staff-menu.js?v21"></script>
     <style>
@@ -559,9 +559,6 @@
                         ? tableQuery.or('branch_id.eq.'+staffBranchId+',branch_id.is.null')
                         : tableQuery.eq('branch_id', staffBranchId);
                 }
-                const { data: tbData, error:tableError } = await tableQuery;
-                if(tableError)throw tableError;
-                tables = sortTableNames(tbData || []);
 
                 let sessionQuery = supabaseClient
                     .from('table_sessions')
@@ -570,9 +567,6 @@
                     .neq('session_status', 'closed')
                     .neq('session_status', 'cancelled');
 
-                const { data: sessData, error:sessError } = await sessionQuery;
-                if(sessError)throw sessError;
-                activeSessions = sessData || [];
 
                 // ข้อมูลออเดอร์ Dine-in และ Status ครัว
                 let dineInQuery = supabaseClient
@@ -582,8 +576,6 @@
                     .in('order_status', ['new', 'preparing', 'ready'])
                     .order('created_at');
 
-                const { data: ordData, error:ordError } = await dineInQuery;
-                if(ordError)throw ordError;
 
                 // ข้อมูลออเดอร์ Takeaway / Prepaid
                 let prepaidQuery = supabaseClient
@@ -593,8 +585,17 @@
                     .in('status', ['pending', 'processing', 'ready']);
 
                 if (staffBranchId) prepaidQuery = prepaidQuery.eq('branch_id', staffBranchId);
-                const { data: preData, error:preError } = await prepaidQuery;
-                if(preError)throw preError;
+                // Fetch independent snapshots together so printing does not wait for four round trips.
+                const [tableResult,sessionResult,orderResult,prepaidResult] = await Promise.all([
+                    tableQuery,sessionQuery,dineInQuery,prepaidQuery
+                ]);
+                const {data:tbData,error:tableError}=tableResult;
+                const {data:sessData,error:sessError}=sessionResult;
+                const {data:ordData,error:ordError}=orderResult;
+                const {data:preData,error:preError}=prepaidResult;
+                if(tableError || sessError || ordError || preError)throw tableError || sessError || ordError || preError;
+                tables=sortTableNames(tbData || []);
+                activeSessions=sessData || [];
 
                 // Mapping Layer
                 let combinedOrders = [];
