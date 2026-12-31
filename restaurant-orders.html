@@ -1491,6 +1491,7 @@
             url.searchParams.set('vid',VENDOR_ID);
             if(staffBranchId)url.searchParams.set('bid',staffBranchId);
             url.searchParams.set('session_id',currentViewingSession.id);
+            url.searchParams.set('mode','order');
             return url.href;
         }
         function openStaffTableOrderPage() {
