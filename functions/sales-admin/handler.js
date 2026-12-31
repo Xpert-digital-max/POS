@@ -30,7 +30,7 @@ export function createSalesHandler({url,key,fetcher=fetch,core=globalThis.NPXTab
   }
   try{
    const raw=await request.text();if(raw.length>350000)return json(413,{error:'REQUEST_TOO_LARGE'});const b=JSON.parse(raw);
-   let vendor,lockedBranch=null,actor,isOwner=false;
+   let vendor,lockedBranch=null,actor,memberId=null,isOwner=false;
    if(uuid(b.owner_token)){
     let v;try{v=await rest('rpc/owner_get_vendor',{}, {p_token:b.owner_token});}catch(e){return json(401,{error:'กรุณาเข้าสู่ระบบเจ้าของร้านใหม่'});}if(!v?.id)return json(401,{error:'กรุณาเข้าสู่ระบบเจ้าของร้านใหม่'});vendor=v.id;actor='owner';isOwner=true;
    }else{
@@ -38,7 +38,7 @@ export function createSalesHandler({url,key,fetcher=fetch,core=globalThis.NPXTab
     if(!uuid(b.staff_token)&&!(uuid(b.branch_id)&&typeof b.pin==='string'&&b.pin.length>0&&b.pin.length<=100))return json(401,{error:'กรุณาเข้าสู่ระบบแคชเชียร์ใหม่'});
     let ctx;try{ctx=await rest('rpc/staff_mobile_dispatch',{}, {p_auth:{staff_token:b.staff_token,branch_id:b.branch_id,cashier_pin:b.pin},p_action:'authorize',p_data:{permission}});}catch(e){return json(401,{error:e.message});}
     if(typeof ctx.vendor_id!=='string'||!uuid(ctx.branch_id)||typeof ctx.actor_name!=='string')return json(401,{error:'เซสชันพนักงานไม่ถูกต้อง'});
-    vendor=ctx.vendor_id;lockedBranch=ctx.branch_id;actor=ctx.actor_name;
+    vendor=ctx.vendor_id;lockedBranch=ctx.branch_id;actor=ctx.actor_name;memberId=ctx.member_id||null;
    }
    const bid=lockedBranch||b.branch_id||null;
    if(bid){if(!uuid(bid))throw Error('เลือกสาขาก่อน');const owned=await rest('branches',{id:'eq.'+bid,merchant_id:'eq.'+vendor,select:'id'});if(!owned.length)return json(403,{error:'ไม่มีสิทธิ์ในสาขานี้'});}
@@ -55,10 +55,12 @@ export function createSalesHandler({url,key,fetcher=fetch,core=globalThis.NPXTab
     if(b.action==='service_timers')result=await rest('rpc/pos_get_service_timers',{},args);
     else if(b.action==='timer_start'){
      if(!uuid(b.item_id)||!uuid(b.request_id)||typeof b.started_at!=='string'||!Number.isFinite(Date.parse(b.started_at))||String(b.label||'').length>100)throw Error('ตรวจรายการและเวลาเริ่ม');
-     result=await rest('rpc/pos_start_service_timer',{}, {...args,p_item:b.item_id,p_started:b.started_at,p_label:String(b.label||''),p_actor:actor,p_request:b.request_id});
+     if(b.quantity!==undefined&&(!Number.isInteger(b.quantity)||b.quantity<1||b.quantity>999))throw Error('จำนวนต้องเป็นจำนวนเต็มตั้งแต่ 1 ถึง 999');
+     result=await rest(b.quantity===undefined?'rpc/pos_start_service_timer':'rpc/pos_start_service_timer_v2',{}, {...args,p_item:b.item_id,p_started:b.started_at,p_label:String(b.label||''),p_actor:actor,p_request:b.request_id,...(b.quantity===undefined?{}:{p_quantity:b.quantity,p_member:memberId})});
     }else{
      if(!uuid(b.timer_id))throw Error('รหัสรายการจับเวลาไม่ถูกต้อง');
-     result=await rest(b.action==='timer_stop'?'rpc/pos_stop_service_timer':'rpc/pos_cancel_service_timer',{}, {...args,p_timer:b.timer_id,p_actor:actor,...(b.action==='timer_cancel'?{p_reason:String(b.reason||'')}:{} )});
+     if(b.action==='timer_stop'&&b.stopped_at!==undefined&&(typeof b.stopped_at!=='string'||!Number.isFinite(Date.parse(b.stopped_at))))throw Error('ตรวจวันและเวลาหยุด');
+     result=await rest(b.action==='timer_stop'?(b.stopped_at===undefined?'rpc/pos_stop_service_timer':'rpc/pos_stop_service_timer_v2'):'rpc/pos_cancel_service_timer',{}, {...args,p_timer:b.timer_id,p_actor:actor,...(b.action==='timer_stop'&&b.stopped_at!==undefined?{p_finished:b.stopped_at}:{}),...(b.action==='timer_cancel'?{p_reason:String(b.reason||'')}:{} )});
     }
    }else if(b.action==='manual_quote'){
     if(!bid||!uuid(b.category_id))throw Error('เลือกสาขาและหมวดสินค้าก่อน');result=await posCategoryBaseline(vendor,bid,b.day,b.category_id);
