@@ -12,8 +12,8 @@
 <script src="staff-switch.js?v=21"></script>
 <script src="staff-transport.js?v21"></script>
 <script src="staff-print-relay.js?v=25"></script>
-<script src="catalog-manager.js?v=21"></script>
-<script src="staff-menu.js?v21"></script>
+<script src="catalog-manager.js?v=26"></script>
+<script src="staff-menu.js?v=26"></script>
     <style>
         body { font-family: sans-serif; margin: 0; background-color: #f4f6f8; }
         .header { background: #1a237e; color: white; padding: 15px 20px; display: flex; justify-content: space-between; align-items: center; position: sticky; top: 0; z-index: 100; box-shadow: 0 2px 5px rgba(0,0,0,0.2); }
@@ -1337,7 +1337,7 @@
         // ==================== Modal จัดการโต๊ะ ====================
         function syncTimedServicePanel(){
             if(!window.NPXTimedServices)return;
-            if(!serviceTimerController)serviceTimerController=NPXTimedServices.mount(document.getElementById('timedServicePanel'),()=>({url:CONFIG.supabaseUrl,key:CONFIG.supabaseKey,branchId:staffBranchId,staffToken:NPXStaff.read()?.staff_token,cashierPin:JSON.parse(localStorage.getItem('staff_session')||'{}').pin,canChange:()=>!billDiscountDirty()}),async()=>{await fetchData();if(currentViewingTable)await refreshModalData(true);});
+            if(!serviceTimerController)serviceTimerController=NPXTimedServices.mount(document.getElementById('timedServicePanel'),()=>({url:CONFIG.supabaseUrl,key:CONFIG.supabaseKey,branchId:staffBranchId,staffToken:NPXStaff.read()?.staff_token,cashierPin:JSON.parse(localStorage.getItem('staff_session')||'{}').pin,canChange:()=>!billDiscountDirty()}),async()=>{await fetchData();if(currentViewingTable)await refreshModalData(true);},{productPicker:true});
             serviceTimerController.setSession(currentViewingSession?.id||null);
         }
         async function openTableModal(tableId) {
@@ -1876,7 +1876,7 @@ window.addEventListener('load', function(){ setTimeout(function(){ try{ window.p
 </script>
 <script src="printer-client.js?v=21"></script>
 <script>NPXPrinting.mountSettings(document.getElementById("npxPrinterSettings"),()=>({vendorId:VENDOR_ID,branchId:staffBranchId,client:supabaseClient}));</script>
-<script src="timed-services.js?v=21"></script>
+<script src="timed-services.js?v=26"></script>
 <script src="table-sales-core.js?v=14"></script>
 <script src="sales-category-core.js?v=16"></script>
 <script src="report-share.js"></script>

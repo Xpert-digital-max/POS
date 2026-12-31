@@ -591,7 +591,7 @@
         <div id="menu" class="tab-content">
             <div class="card" style="border-left: 4px solid #06C755;">
                 <h3 style="margin-top: 0;">🏷 หมวดย่อย (หมวดสินค้าเดิม)</h3>
-                <details ontoggle="if(this.open)openCatalogManager()" style="margin-bottom:14px;"><summary style="cursor:pointer;font-weight:bold;">จัดหมวดหลักให้หมวดย่อย / สรุปรายงาน</summary><div id="npxCatalogManager"></div></details>
+                <details ontoggle="if(this.open)openCatalogManager()" style="margin-bottom:14px;"><summary style="cursor:pointer;font-weight:bold;">⏱ ตั้งค่าจับเวลารายชั่วโมง / จัดหมวดหลัก–ย่อย</summary><div id="npxCatalogManager"></div></details>
                 <div style="display: flex; gap: 8px; margin-bottom: 12px;">
                     <input type="text" id="newCategoryName" placeholder="เช่น อาหารจานด่วน, เครื่องดื่ม" style="flex: 1; padding: 9px; border: 1px solid #ddd; border-radius: 6px; font-size: 14px;">
                     <button onclick="saveCategory()" id="saveCatBtn" style="background: #06C755; color: white; border: none; padding: 9px 15px; border-radius: 6px; cursor: pointer; font-weight: bold;">+ เพิ่ม</button>
@@ -5573,7 +5573,7 @@ async function npxReloadOrders(){await loadOrders();}
 <script>NPXPrinting.mountSettings(document.getElementById("npxPrinterSettings"),()=>({vendorId:vendorData && vendorData.id,client:supabaseClient}));</script>
 <script src="table-sales-core.js?v=14"></script>
 <script src="sales-category-core.js?v=16"></script>
-<script src="catalog-manager.js?v=21"></script>
+<script src="catalog-manager.js?v=26"></script>
 <script src="report-share.js"></script>
 <script src="daily-accounting-core.js?v=16"></script>
 <script src="table-sales.js?v=21"></script>
