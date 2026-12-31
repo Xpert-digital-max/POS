@@ -1337,7 +1337,7 @@
         // ==================== Modal จัดการโต๊ะ ====================
         function syncTimedServicePanel(){
             if(!window.NPXTimedServices)return;
-            if(!serviceTimerController)serviceTimerController=NPXTimedServices.mount(document.getElementById('timedServicePanel'),()=>({url:CONFIG.supabaseUrl,key:CONFIG.supabaseKey,branchId:staffBranchId,staffToken:NPXStaff.read()?.staff_token,cashierPin:JSON.parse(localStorage.getItem('staff_session')||'{}').pin,canChange:()=>!billDiscountDirty()}),async()=>{await fetchData();if(currentViewingTable)await refreshModalData(true);},{productPicker:true});
+            if(!serviceTimerController)serviceTimerController=NPXTimedServices.mount(document.getElementById('timedServicePanel'),()=>({url:CONFIG.supabaseUrl,key:CONFIG.supabaseKey,branchId:staffBranchId,staffToken:NPXStaff.read()?.staff_token,cashierPin:JSON.parse(localStorage.getItem('staff_session')||'{}').pin,canChange:()=>!billDiscountDirty()}),async()=>{await fetchData();if(currentViewingTable)await refreshModalData(true);},{summaryOnly:true});
             serviceTimerController.setSession(currentViewingSession?.id||null);
         }
         async function openTableModal(tableId) {
@@ -1485,11 +1485,19 @@
             return baseUrl + 'table-order.html?table_token=' + encodeURIComponent(currentViewingTable.table_token);
         }
 
+        function getStaffTableOrderUrl() {
+            if(!currentViewingSession?.id)return '';
+            const url=new URL('staff-mobile.html',window.location.href);
+            url.searchParams.set('vid',VENDOR_ID);
+            if(staffBranchId)url.searchParams.set('bid',staffBranchId);
+            url.searchParams.set('session_id',currentViewingSession.id);
+            return url.href;
+        }
         function openStaffTableOrderPage() {
-            const orderUrl = getCurrentTableOrderUrl();
-            if (!orderUrl) return alert('ไม่พบ QR/Token ของโต๊ะนี้');
-            const w = window.open(orderUrl, '_blank');
-            if (!w) window.location.href = orderUrl;
+            const orderUrl=getStaffTableOrderUrl();
+            if(!orderUrl)return alert('เปิดโต๊ะก่อนสั่งสินค้า');
+            const w=window.open(orderUrl,'_blank');
+            if(!w)alert('กรุณาอนุญาตป๊อปอัปเพื่อเปิดหน้าพนักงาน โดยคงหน้าแคชเชียร์รับคิวพิมพ์ไว้');
         }
 
         function renderModalActionButtons(totalAmt) {
@@ -1499,7 +1507,7 @@
             const hasOrders = Array.isArray(currentTableOrders) && currentTableOrders.some(o => normalizeOrderItemsForStatus(o).some(i => !['rejected','cancelled','canceled'].includes(String(i.status || '').toLowerCase())));
             const isOpen = String(currentViewingSession.session_status || '').toLowerCase() === 'open';
 
-            const addOrderBtn = `<button onclick="openStaffTableOrderPage()" class="btn-large" style="background:#E8F5E9;color:#137333;border:1px solid #A5D6A7;flex:1;padding:12px;">🍽️ เพิ่มอาหารลงโต๊ะ</button>`;
+            const addOrderBtn = `<button onclick="openStaffTableOrderPage()" class="btn-large" style="background:#E8F5E9;color:#137333;border:1px solid #A5D6A7;flex:1;padding:12px;">🍽️ สั่งสินค้า / เริ่มบริการลงโต๊ะ</button>`;
             const printQRBtn = `<button onclick="reprintTableQRCode()" class="btn-large" style="background:#F3E5F5;color:#8E24AA;border:1px solid #E1BEE7;flex:1;padding:12px;">🖨 พิมพ์ QR 80mm</button>`;
             const printBtn = `<button onclick="printCustomerBill(${Number(totalAmt || 0)})" class="btn-large" style="background:#2196F3;color:white;flex:1;padding:12px;">🧾 พิมพ์บิล 80mm</button>`;
             const cancelBillingBtn = `<button onclick="cancelBill()" class="btn-large" style="background:#ffebee;color:#c62828;border:1px solid #ffcdd2;flex:1;padding:12px;">↩️ ยกเลิกเช็คบิล</button>`;
@@ -1876,7 +1884,7 @@ window.addEventListener('load', function(){ setTimeout(function(){ try{ window.p
 </script>
 <script src="printer-client.js?v=21"></script>
 <script>NPXPrinting.mountSettings(document.getElementById("npxPrinterSettings"),()=>({vendorId:VENDOR_ID,branchId:staffBranchId,client:supabaseClient}));</script>
-<script src="timed-services.js?v=26"></script>
+<script src="timed-services.js?v=27"></script>
 <script src="table-sales-core.js?v=14"></script>
 <script src="sales-category-core.js?v=16"></script>
 <script src="report-share.js"></script>
