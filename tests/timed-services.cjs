@@ -40,3 +40,13 @@ test('LINE service staff timer actions require the individually granted timer pe
  const b={action:'timer_start',staff_token:id(8),session_id:id(2),item_id:id(3),request_id:id(4),started_at:'2026-12-31T11:00:00Z',actor:'FORGED',vendor_id:'FOREIGN',label:'เบ็ด 1'};
  assert.equal((await h(req(b))).status,401);assert.equal(permission,'manage_timers');assert.equal(args,undefined);granted=true;assert.equal((await h(req(b))).status,200);assert.equal(args.p_actor,'Service A');assert.equal(args.p_vendor,'OWNED');assert.equal(args.p_branch,id(1));
 });
+
+test('quantity and explicit stop time use private v2 RPCs with only the verified actor/member',async()=>{
+ const {createSalesHandler}=await modulePromise;const calls=[];
+ const h=createSalesHandler({url:'https://db.test',key:'SERVER',fetcher:async(url,o)=>{const u=new URL(url);if(u.pathname.endsWith('/staff_mobile_dispatch'))return Response.json({vendor_id:'V',branch_id:id(1),actor_name:'Cashier',member_id:id(7)});if(u.pathname.endsWith('/branches'))return Response.json([{id:id(1)}]);calls.push({path:u.pathname,b:JSON.parse(o.body)});return Response.json({state:'running'});}});
+ const b={action:'timer_start',staff_token:id(8),session_id:id(2),item_id:id(3),request_id:id(4),started_at:'2026-12-31T11:15:00Z',quantity:2,member_id:id(9),actor:'FORGED'};
+ assert.equal((await h(req(b))).status,200);assert(calls[0].path.endsWith('pos_start_service_timer_v2'));assert.equal(calls[0].b.p_quantity,2);assert.equal(calls[0].b.p_member,id(7));assert.equal(calls[0].b.p_actor,'Cashier');
+ for(const quantity of [0,1.5,1000,null])assert.equal((await h(req({...b,quantity}))).status,400);assert.equal(calls.length,1);
+ assert.equal((await h(req({action:'timer_stop',staff_token:id(8),session_id:id(2),timer_id:id(3),stopped_at:'2026-12-31T12:25:00Z'}))).status,200);assert(calls[1].path.endsWith('pos_stop_service_timer_v2'));assert.equal(calls[1].b.p_finished,'2026-12-31T12:25:00Z');
+ assert.equal((await h(req({action:'timer_stop',staff_token:id(8),session_id:id(2),timer_id:id(3),stopped_at:'bad'}))).status,400);assert.equal(calls.length,2);
+});
