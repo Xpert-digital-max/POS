@@ -22,7 +22,7 @@ function aggregate(input){
  const within=s=>stamp(s)&&(!range||(Date.parse(stamp(s))>=Date.parse(range.start)&&Date.parse(stamp(s))<Date.parse(range.end)));
  const inScope=sessions.filter(s=>within(s)&&scope(s)).map(s=>({...decorate(s),reportAt:stamp(s)}));
  const closed=inScope.filter(s=>s.session_status==='closed');
- const cancelled=inScope.filter(s=>['cancelled','canceled','rejected'].includes(s.session_status)&&s.closure_kind!=='empty');
+ const cancelled=inScope.filter(s=>['cancelled','canceled','rejected'].includes(s.session_status)&&!['empty','merged'].includes(s.closure_kind));
  const empty=inScope.filter(s=>s.closure_kind==='empty');
  const credits=closed.filter(s=>s.payment_status==='credit');
  const bills=closed.filter(paid),unconfirmed=closed.filter(s=>!paid(s)&&s.payment_status!=='credit');
