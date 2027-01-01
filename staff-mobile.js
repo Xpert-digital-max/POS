@@ -20,6 +20,7 @@ async function detail(orderMode=ordering){
  const header=el('header',null,p);header.className='staff-table-heading';el('h2','โต๊ะ '+d.table_name,header);el('p','ยอดบิลปัจจุบัน '+money(d.session.bill_amount)+' บาท',header);
  if(d.session.session_status==='closed'){el('p','รับเงินและปิดโต๊ะแล้ว',p);return;}
  const mutable=d.session.session_status==='open'&&['unpaid',''].includes(d.session.payment_status||'');
+ if(!ordering&&can('manage_timers')&&reservationController)button('📅 การจองโต๊ะนี้',()=>reservationController.open(d.session.table_id),p);
  if(!ordering&&mutable&&(can('order_food')||can('manage_timers'))){const start=button('สั่งอาหารลงโต๊ะนี้',()=>detail(true),p);start.className='open-staff-order';}
  const orderHost=el('div',null,p),timerHost=el('section',null,p);
  if(can('manage_timers')){timerController=NPXTimedServices.mount(timerHost,()=>({url:CONFIG.supabaseUrl,key:CONFIG.supabaseKey,branchId:model.context.branch_id,canCancel:['owner','cashier'].includes(model.context.role),staffToken:NPXStaff.read()?.staff_token,cashierPin:NPXStaff.credentials?.()?.cashier_pin}),async notice=>{if($('detail').open)await detail();if(notice){say(notice);const status=$('contents').querySelector('.order-status');if(status)status.textContent=notice;}},ordering?{inlinePicker:true}:{summaryOnly:true});timerController.setSession(sessionId);}else timerHost.hidden=true;
