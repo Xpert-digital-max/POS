@@ -197,6 +197,7 @@
             </div>
 
             <div id="timedServicePanel" hidden></div>
+            <div id="tableTransferPanel" hidden></div>
             <div id="modalBillArea">
                 <!-- เนื้อหาตรงนี้จะถูกสลับไปมาระหว่างบิลอาหาร หรือ ปุ่มเปิดโต๊ะใหม่ -->
             </div>
@@ -220,6 +221,7 @@
         
         let tables = [];
         let activeSessions = [];
+        let tableBillController=null;
         let newOrders = [];
         let printedOrderIds = JSON.parse(localStorage.getItem('printed_orders') || '[]'); 
         let serviceRequests = [];
@@ -1340,6 +1342,16 @@
             if(!serviceTimerController)serviceTimerController=NPXTimedServices.mount(document.getElementById('timedServicePanel'),()=>({url:CONFIG.supabaseUrl,key:CONFIG.supabaseKey,branchId:staffBranchId,staffToken:NPXStaff.read()?.staff_token,cashierPin:JSON.parse(localStorage.getItem('staff_session')||'{}').pin,canCancel:true,canChange:()=>!billDiscountDirty()}),async()=>{await fetchData();if(currentViewingTable)await refreshModalData(true);},{summaryOnly:true});
             serviceTimerController.setSession(currentViewingSession?.id||null);
         }
+        function tableBillContext(){return{url:CONFIG.supabaseUrl,key:CONFIG.supabaseKey,branchId:staffBranchId,credentials:NPXStaff.credentials(),session:currentViewingSession,tables,sessions:activeSessions,canChange:()=>!billDiscountDirty()};}
+        function syncTableBillPanel(){
+            if(!window.NPXTableBills)return;
+            if(!tableBillController)tableBillController=NPXTableBills.mount(document.getElementById('tableTransferPanel'),tableBillContext,async result=>{
+                await fetchData();if(result?.table_id)currentViewingTable=tables.find(t=>t.id===result.table_id)||currentViewingTable;
+                if(currentViewingTable)await refreshModalData(true);
+                if(result)alert(result.kind==='move'?'ย้ายโต๊ะแล้ว กรุณาพิมพ์ QR ของโต๊ะใหม่ให้ลูกค้า':'รวมบิลแล้ว ใช้ QR ของโต๊ะปลายทางและตรวจยอดก่อนรับชำระ');
+            });
+            tableBillController.setSession(currentViewingSession?.id||null);tableBillController.refresh();
+        }
         async function openTableModal(tableId) {
             currentViewingSession = null;
             currentViewingTable = tables.find(t => t.id === tableId); 
@@ -1352,6 +1364,7 @@
             currentViewingTable = null; 
             currentViewingSession = null; 
             serviceTimerController?.setSession(null);
+            tableBillController?.setSession(null);
         }
 
         async function refreshModalData(force=false) {
@@ -1360,6 +1373,7 @@
             
             currentViewingSession = activeSessions.find(s => s.table_id === currentViewingTable.id);
             syncTimedServicePanel();
+            syncTableBillPanel();
             const req = serviceRequests.find(r => r.table_id === currentViewingTable.id);
             const reqArea = document.getElementById('modalServiceReqArea'); 
             const billArea = document.getElementById('modalBillArea');
@@ -1412,9 +1426,9 @@
                         if (['rejected','cancelled','canceled'].includes(String(item.status || '').toLowerCase())) return;
                         const rowTotal = Number(item.price || 0) * Number(item.qty || 0);
                         totalAmt += rowTotal;
-                        const canRemove = !item.service_timer_id && !['closed','cancelled'].includes(currentViewingSession.session_status) &&
-                            !['paid','verified'].includes(currentViewingSession.payment_status);
-                        itemsHtml += `<div class="bill-row"><span>${item.qty}x ${item.name}</span><span>฿${rowTotal}
+                        const canRemove = ['open','billing_requested'].includes(currentViewingSession.session_status) &&
+                            ['unpaid',''].includes(currentViewingSession.payment_status||'') && !currentViewingSession.is_eod_closed;
+                        itemsHtml += `<div class="bill-row"><span>${item.qty}x ${billEscape(item.name)}</span><span>฿${rowTotal}
                             ${canRemove ? `<button type="button" onclick="removeBillItem('${order.id}',${itemIndex},this)" style="margin-left:8px;border:1px solid #ef9a9a;background:#ffebee;color:#c62828;border-radius:5px;padding:5px;cursor:pointer;">🗑 ลบ</button>` : ''}</span></div>`;
                     });
                 });
@@ -1458,10 +1472,15 @@
             const items = normalizeOrderItemsForStatus(order);
             const item = items[itemIndex];
             if (!item || ['rejected','cancelled','canceled'].includes(String(item.status || '').toLowerCase())) return;
+            if(billDiscountDirty())return alert('บันทึกหรือล้างส่วนลดที่กำลังแก้ก่อนลบรายการ');
             const reason = prompt('เหตุผลที่ลบ ' + item.name + ' ออกจากบิล', 'ลูกค้ายกเลิก');
             if (reason === null || !reason.trim()) return;
             try {
                 button.disabled = true;
+                if(item.service_timer_id){
+                    await NPXTableBills.request(tableBillContext(),'timer_cancel_bill',{session_id:currentViewingSession.id,timer_id:item.service_timer_id,reason:reason.trim()});
+                    await fetchData();await refreshModalData(true);await serviceTimerController?.refresh();return;
+                }
                 items[itemIndex] = { ...item, status:'rejected', reject_reason:reason.trim() };
                 const hasItems = items.some(i => !['rejected','cancelled','canceled'].includes(String(i.status || '').toLowerCase()));
                 const { error } = await supabaseClient.from('table_orders')
@@ -1886,7 +1905,8 @@ window.addEventListener('load', function(){ setTimeout(function(){ try{ window.p
 <script src="printer-client.js?v=29"></script>
 <script>NPXPrinting.mountSettings(document.getElementById("npxPrinterSettings"),()=>({vendorId:VENDOR_ID,branchId:staffBranchId,client:supabaseClient}));</script>
 <script src="timed-services.js?v=29"></script>
-<script src="table-sales-core.js?v=14"></script>
+<script src="table-bill-actions.js?v=30"></script>
+<script src="table-sales-core.js?v=30"></script>
 <script src="sales-category-core.js?v=16"></script>
 <script src="report-share.js"></script>
 <script src="daily-accounting-core.js?v=16"></script>

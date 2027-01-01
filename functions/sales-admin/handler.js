@@ -34,10 +34,12 @@ export function createSalesHandler({url,key,fetcher=fetch,core=globalThis.NPXTab
    if(uuid(b.owner_token)){
     let v;try{v=await rest('rpc/owner_get_vendor',{}, {p_token:b.owner_token});}catch(e){return json(401,{error:'กรุณาเข้าสู่ระบบเจ้าของร้านใหม่'});}if(!v?.id)return json(401,{error:'กรุณาเข้าสู่ระบบเจ้าของร้านใหม่'});vendor=v.id;actor='owner';isOwner=true;
    }else{
-    const permission=['service_timers','timer_start','timer_stop','timer_cancel'].includes(b.action)?'manage_timers':['close_day','daily_save','daily_void','resolve','debtor','collect'].includes(b.action)?'close_day':'view_reports';
+    const billActions=['bill_transfer_preview','bill_transfer_commit','timer_cancel_bill'];
+    const permission=billActions.includes(b.action)?'close_tables':['service_timers','timer_start','timer_stop','timer_cancel'].includes(b.action)?'manage_timers':['close_day','daily_save','daily_void','resolve','debtor','collect'].includes(b.action)?'close_day':'view_reports';
     if(!uuid(b.staff_token)&&!(uuid(b.branch_id)&&typeof b.pin==='string'&&b.pin.length>0&&b.pin.length<=100))return json(401,{error:'กรุณาเข้าสู่ระบบแคชเชียร์ใหม่'});
     let ctx;try{ctx=await rest('rpc/staff_mobile_dispatch',{}, {p_auth:{staff_token:b.staff_token,branch_id:b.branch_id,cashier_pin:b.pin},p_action:'authorize',p_data:{permission}});}catch(e){return json(401,{error:e.message});}
     if(typeof ctx.vendor_id!=='string'||!uuid(ctx.branch_id)||typeof ctx.actor_name!=='string')return json(401,{error:'เซสชันพนักงานไม่ถูกต้อง'});
+    if(billActions.includes(b.action)&&!['owner','cashier'].includes(ctx.role))return json(403,{error:'เฉพาะเจ้าของร้านหรือแคชเชียร์'});
     vendor=ctx.vendor_id;lockedBranch=ctx.branch_id;actor=ctx.actor_name;memberId=ctx.member_id||null;
    }
    const bid=lockedBranch||b.branch_id||null;
@@ -61,6 +63,20 @@ export function createSalesHandler({url,key,fetcher=fetch,core=globalThis.NPXTab
      if(!uuid(b.timer_id))throw Error('รหัสรายการจับเวลาไม่ถูกต้อง');
      if(b.action==='timer_stop'&&b.stopped_at!==undefined&&(typeof b.stopped_at!=='string'||!Number.isFinite(Date.parse(b.stopped_at))))throw Error('ตรวจวันและเวลาหยุด');
      result=await rest(b.action==='timer_stop'?(b.stopped_at===undefined?'rpc/pos_stop_service_timer':'rpc/pos_stop_service_timer_v2'):'rpc/pos_cancel_service_timer',{}, {...args,p_timer:b.timer_id,p_actor:actor,...(b.action==='timer_stop'&&b.stopped_at!==undefined?{p_finished:b.stopped_at}:{}),...(b.action==='timer_cancel'?{p_reason:String(b.reason||'')}:{} )});
+    }
+   }else if(['bill_transfer_preview','bill_transfer_commit','timer_cancel_bill'].includes(b.action)){
+    if(!bid||!uuid(b.session_id))throw Error('เลือกสาขาและบิลก่อน');
+    if(b.action==='timer_cancel_bill'){
+     if(!uuid(b.timer_id)||typeof b.reason!=='string'||!b.reason.trim()||b.reason.length>300)throw Error('ระบุรายการและเหตุผลที่ลบ');
+     result=await rest('rpc/pos_cancel_service_timer',{}, {p_vendor:vendor,p_branch:bid,p_session:b.session_id,p_timer:b.timer_id,p_reason:b.reason,p_actor:actor});
+    }else{
+     if(!uuid(b.target_table_id)||!['move','merge'].includes(b.kind)||(b.kind==='move'&&b.target_session_id!=null)||(b.kind==='merge'&&!uuid(b.target_session_id)))throw Error('เลือกโต๊ะและบิลปลายทาง');
+     const args={p_vendor:vendor,p_branch:bid,p_source:b.session_id,p_table:b.target_table_id,p_target:b.target_session_id||null,p_kind:b.kind};
+     if(b.action==='bill_transfer_preview')result=await rest('rpc/pos_preview_table_transfer',{},args);
+     else{
+      if(!uuid(b.request_id)||!b.expected||typeof b.expected!=='object'||Array.isArray(b.expected)||typeof b.reason!=='string'||!b.reason.trim()||b.reason.length>300)throw Error('ตรวจยอดและระบุเหตุผลก่อนยืนยัน');
+      result=await rest('rpc/pos_commit_table_transfer',{}, {...args,p_expected:b.expected,p_reason:b.reason,p_actor:actor,p_request:b.request_id});
+     }
     }
    }else if(b.action==='manual_quote'){
     if(!bid||!uuid(b.category_id))throw Error('เลือกสาขาและหมวดสินค้าก่อน');result=await posCategoryBaseline(vendor,bid,b.day,b.category_id);
