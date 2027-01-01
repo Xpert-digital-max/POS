@@ -58,7 +58,7 @@
             }
             lines.push({text:line,size,bold});
         }
-        wrap(isCancel ? 'ยกเลิกออเดอร์' : order.service_start_notice?'ใบเริ่มบริการรายชั่วโมง': (station==='kitchen'?'ใบสั่งอาหาร • ครัว':'ใบสั่งเครื่องดื่ม • แคชเชียร์'),30,true);
+        wrap(isCancel ? 'ยกเลิกออเดอร์' : order.service_start_notice?(order.service_scheduled_notice?'ใบนัดเริ่มบริการรายชั่วโมง':'ใบเริ่มบริการรายชั่วโมง'): (station==='kitchen'?'ใบสั่งอาหาร • ครัว':'ใบสั่งเครื่องดื่ม • แคชเชียร์'),30,true);
         wrap(order.displayTitle || 'ออเดอร์',34,true);
         wrap(order.branchName || '',22,false);
         wrap('อ้างอิง: '+(order.reference_no || order.shortRef || order.id || '-'),20,false);
@@ -70,7 +70,7 @@
             if (item.note) wrap('หมายเหตุ: '+item.note,22,true);
             wrap('',12,false);
         }
-        if(order.service_start_notice){wrap('บันทึกเริ่มแล้ว • ยังไม่ใช่ใบรับชำระเงิน',22,true);if(order.requested_by)wrap('ผู้บันทึก: '+order.requested_by,22,false);}
+        if(order.service_start_notice){wrap(order.service_scheduled_notice?'รอเริ่มตามเวลาที่กำหนด • ยังไม่คิดค่าบริการ':'บันทึกเริ่มแล้ว • ยังไม่ใช่ใบรับชำระเงิน',22,true);if(order.requested_by)wrap('ผู้บันทึก: '+order.requested_by,22,false);}
         wrap('---------- จบรายการ ----------',20,false);
         const height = 40 + lines.reduce((sum,l)=>sum+l.size+12,0);
         if (height>12000) throw new Error('บิลยาวเกินไป กรุณาแบ่งออเดอร์ก่อนพิมพ์');

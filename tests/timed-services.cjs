@@ -50,3 +50,5 @@ test('quantity and explicit stop time use private v2 RPCs with only the verified
  assert.equal((await h(req({action:'timer_stop',staff_token:id(8),session_id:id(2),timer_id:id(3),stopped_at:'2026-12-31T12:25:00Z'}))).status,200);assert(calls[1].path.endsWith('pos_stop_service_timer_v2'));assert.equal(calls[1].b.p_finished,'2026-12-31T12:25:00Z');
  assert.equal((await h(req({action:'timer_stop',staff_token:id(8),session_id:id(2),timer_id:id(3),stopped_at:'bad'}))).status,400);assert.equal(calls.length,2);
 });
+
+test('future estimates remain zero until scheduled start and retain minimum-hour billing at start',()=>{const start='2027-01-01T12:00:00Z';assert.deepEqual(C.estimate(start,'2027-01-01T11:59:59Z',120,2),{seconds:0,hours:0,amount:0});assert.deepEqual(C.estimate(start,start,120,2),{seconds:0,hours:1,amount:240});assert.equal(C.estimate(start,'2027-01-01T13:00:01Z',120,2).amount,480);});
