@@ -30,17 +30,17 @@ export function createSalesHandler({url,key,fetcher=fetch,core=globalThis.NPXTab
   }
   try{
    const raw=await request.text();if(raw.length>350000)return json(413,{error:'REQUEST_TOO_LARGE'});const b=JSON.parse(raw);
-   let vendor,lockedBranch=null,actor,memberId=null,isOwner=false;
+   let vendor,lockedBranch=null,actor,memberId=null,staffPermissions=null,isOwner=false;
    if(uuid(b.owner_token)){
     let v;try{v=await rest('rpc/owner_get_vendor',{}, {p_token:b.owner_token});}catch(e){return json(401,{error:'กรุณาเข้าสู่ระบบเจ้าของร้านใหม่'});}if(!v?.id)return json(401,{error:'กรุณาเข้าสู่ระบบเจ้าของร้านใหม่'});vendor=v.id;actor='owner';isOwner=true;
    }else{
-    const billActions=['bill_transfer_preview','bill_transfer_commit','timer_cancel_bill'];
-    const permission=billActions.includes(b.action)?'close_tables':['service_timers','timer_start','timer_stop','timer_cancel'].includes(b.action)?'manage_timers':['close_day','daily_save','daily_void','resolve','debtor','collect'].includes(b.action)?'close_day':'view_reports';
+    const billActions=['bill_transfer_preview','bill_transfer_commit','timer_cancel_bill','reservation_cancel'];
+    const permission=billActions.includes(b.action)?'close_tables':['reservation_list','reservation_create'].includes(b.action)?'manage_timers':['service_timers','timer_start','timer_stop','timer_cancel'].includes(b.action)?'manage_timers':['close_day','daily_save','daily_void','resolve','debtor','collect'].includes(b.action)?'close_day':'view_reports';
     if(!uuid(b.staff_token)&&!(uuid(b.branch_id)&&typeof b.pin==='string'&&b.pin.length>0&&b.pin.length<=100))return json(401,{error:'กรุณาเข้าสู่ระบบแคชเชียร์ใหม่'});
     let ctx;try{ctx=await rest('rpc/staff_mobile_dispatch',{}, {p_auth:{staff_token:b.staff_token,branch_id:b.branch_id,cashier_pin:b.pin},p_action:'authorize',p_data:{permission}});}catch(e){return json(401,{error:e.message});}
     if(typeof ctx.vendor_id!=='string'||!uuid(ctx.branch_id)||typeof ctx.actor_name!=='string')return json(401,{error:'เซสชันพนักงานไม่ถูกต้อง'});
     if(billActions.includes(b.action)&&!['owner','cashier'].includes(ctx.role))return json(403,{error:'เฉพาะเจ้าของร้านหรือแคชเชียร์'});
-    vendor=ctx.vendor_id;lockedBranch=ctx.branch_id;actor=ctx.actor_name;memberId=ctx.member_id||null;
+    vendor=ctx.vendor_id;lockedBranch=ctx.branch_id;actor=ctx.actor_name;memberId=ctx.member_id||null;staffPermissions=ctx.permissions||{};
    }
    const bid=lockedBranch||b.branch_id||null;
    if(bid){if(!uuid(bid))throw Error('เลือกสาขาก่อน');const owned=await rest('branches',{id:'eq.'+bid,merchant_id:'eq.'+vendor,select:'id'});if(!owned.length)return json(403,{error:'ไม่มีสิทธิ์ในสาขานี้'});}
@@ -63,6 +63,19 @@ export function createSalesHandler({url,key,fetcher=fetch,core=globalThis.NPXTab
      if(!uuid(b.timer_id))throw Error('รหัสรายการจับเวลาไม่ถูกต้อง');
      if(b.action==='timer_stop'&&b.stopped_at!==undefined&&(typeof b.stopped_at!=='string'||!Number.isFinite(Date.parse(b.stopped_at))))throw Error('ตรวจวันและเวลาหยุด');
      result=await rest(b.action==='timer_stop'?(b.stopped_at===undefined?'rpc/pos_stop_service_timer':'rpc/pos_stop_service_timer_v2'):'rpc/pos_cancel_service_timer',{}, {...args,p_timer:b.timer_id,p_actor:actor,...(b.action==='timer_stop'&&b.stopped_at!==undefined?{p_finished:b.stopped_at}:{}),...(b.action==='timer_cancel'?{p_reason:String(b.reason||'')}:{} )});
+    }
+   }else if(['reservation_list','reservation_create','reservation_cancel'].includes(b.action)){
+    if(!bid)throw Error('เลือกสาขาก่อน');
+    if(b.action==='reservation_list'){
+     if(b.table_id!=null&&!uuid(b.table_id))throw Error('เลือกโต๊ะให้ถูกต้อง');
+     result=await rest('rpc/pos_list_service_reservations',{}, {p_vendor:vendor,p_branch:bid,p_table:b.table_id||null});
+    }else if(b.action==='reservation_create'){
+     if(!isOwner&&staffPermissions?.open_tables!==true)return json(403,{error:'ต้องมีสิทธิ์เปิดโต๊ะและจัดการบริการรายชั่วโมงเพื่อจองเวลา'});
+     if(!uuid(b.table_id)||!uuid(b.item_id)||!uuid(b.request_id)||!Number.isInteger(b.quantity)||b.quantity<1||b.quantity>999||!Number.isFinite(b.expected_price)||b.expected_price<=0||typeof b.started_at!=='string'||!Number.isFinite(Date.parse(b.started_at))||String(b.label||'').length>200)throw Error('ตรวจข้อมูลการจอง');
+     result=await rest('rpc/pos_create_service_reservation',{}, {p_vendor:vendor,p_branch:bid,p_table:b.table_id,p_item:b.item_id,p_start:b.started_at,p_quantity:b.quantity,p_label:String(b.label||''),p_actor:actor,p_member:memberId,p_request:b.request_id,p_expected_rate:b.expected_price});
+    }else{
+     if(!uuid(b.id)||typeof b.reason!=='string'||!b.reason.trim()||b.reason.length>300)throw Error('ระบุการจองและเหตุผล');
+     result=await rest('rpc/pos_cancel_service_reservation',{}, {p_vendor:vendor,p_branch:bid,p_id:b.id,p_actor:actor,p_reason:b.reason});
     }
    }else if(['bill_transfer_preview','bill_transfer_commit','timer_cancel_bill'].includes(b.action)){
     if(!bid||!uuid(b.session_id))throw Error('เลือกสาขาและบิลก่อน');
