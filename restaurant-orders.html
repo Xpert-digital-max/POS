@@ -110,6 +110,7 @@
         .npx-summary-actions { display:grid; grid-template-columns:1fr 1fr; gap:8px; margin-top:10px; }
 
     </style>
+<link rel="stylesheet" href="reservation-ui.css?v=32">
 </head>
 <body>
 
@@ -196,6 +197,7 @@
                 <button id="btnAcceptService" onclick="acceptServiceRequest()" style="background: #FF9800; color: white; border: none; padding: 8px 15px; border-radius: 6px; font-weight: bold; cursor: pointer;">รับทราบ / ไปที่โต๊ะ</button>
             </div>
 
+            <div class="table-booking-action"><button type="button" onclick="openSelectedTableReservations()">📅 การจองโต๊ะนี้</button></div>
             <div id="tableBillPicker"></div>
             <div id="timedServicePanel" hidden></div>
             <div id="tableTransferPanel" hidden></div>
@@ -708,7 +710,7 @@
 
         function renderTableBoard() {
             const container = document.getElementById('tableGrid');
-            if (tables.length === 0) { container.innerHTML = '<p>ไม่มีข้อมูลโต๊ะในระบบ หรือยังไม่ได้สร้างโต๊ะ</p>'; return; }
+            if (tables.length === 0) { container.innerHTML = '<p>ไม่มีข้อมูลโต๊ะในระบบ หรือยังไม่ได้สร้างโต๊ะ</p>'; syncReservationBoard(); return; }
 
             let html = '';
             tables.forEach(table => {
@@ -724,7 +726,7 @@
                     else if (session.session_status === 'payment_pending') { cardClass = 'status-billing'; statusText = 'กำลังชำระเงิน'; } 
                     else { cardClass = 'status-dining'; statusText = '🍽️ กำลังทาน'; }
                 }
-                html += `<div data-table-id="${table.id}" data-session-id="${session?.id||''}" class="table-card ${cardClass}" onclick="openTableModal('${table.id}')"><h3>${table.table_name}</h3><div class="table-status">${statusText}</div>${activeSessions.filter(s=>s.table_id===table.id).length>1?`<div>มี ${activeSessions.filter(s=>s.table_id===table.id).length} บิล • เลือกบิลก่อนจัดการ</div>`:''}${Number(session?.running_timer_count||0)>0?`<div style="color:#1d4ed8;font-weight:bold">⏱ กำลังจับเวลา ${Number(session.running_timer_count)} รายการ</div>`:''}</div>`;
+                html += `<div data-table-id="${table.id}" data-session-id="${session?.id||''}" class="table-card ${cardClass}" onclick="openTableModal('${table.id}')"><h3>${table.table_name}</h3><div class="table-status">${statusText}</div>${activeSessions.filter(s=>s.table_id===table.id).length>1?`<span class="table-bill-count">${activeSessions.filter(s=>s.table_id===table.id).length} บิล</span>`:''}${Number(session?.running_timer_count||0)>0?`<span class="table-timer-count" title="กำลังจับเวลา ${Number(session.running_timer_count)} รายการ">⏱ ${Number(session.running_timer_count)} รายการ</span>`:''}</div>`;
             });
             container.innerHTML = html;
             syncReservationBoard();
@@ -1350,6 +1352,10 @@
             if(!reservationController)reservationController=NPXServiceReservations.mount(()=>document.getElementById('tableGrid'),()=>({url:CONFIG.supabaseUrl,key:CONFIG.supabaseKey,branchId:staffBranchId,credentials:NPXStaff.credentials(),role:NPXStaff.read()?.context?.role||'cashier',canBook:NPXStaff.read()?.context?.permissions?.open_tables!==false,tables}),async r=>{await fetchData();await openTableModal(r.table_id,r.session_id);},fetchData);
             reservationController.decorate();
         }
+        async function openSelectedTableReservations(){
+            if(!currentViewingTable)return;syncReservationBoard();
+            try{await reservationController?.open(currentViewingTable.id);}catch(e){alert(e.message);}
+        }
         function tableBillContext(){return{url:CONFIG.supabaseUrl,key:CONFIG.supabaseKey,branchId:staffBranchId,credentials:NPXStaff.credentials(),session:currentViewingSession,tables,sessions:activeSessions,canChange:()=>!billDiscountDirty()};}
         function syncTableBillPanel(){
             if(!window.NPXTableBills)return;
@@ -1923,7 +1929,7 @@ window.addEventListener('load', function(){ setTimeout(function(){ try{ window.p
 <script>NPXPrinting.mountSettings(document.getElementById("npxPrinterSettings"),()=>({vendorId:VENDOR_ID,branchId:staffBranchId,client:supabaseClient}));</script>
 <script src="timed-services.js?v=31"></script>
 <script src="table-bill-actions.js?v=30"></script>
-<script src="service-reservations.js?v=32"></script>
+<script src="service-reservations.js?v=33"></script>
 <script src="table-sales-core.js?v=30"></script>
 <script src="sales-category-core.js?v=16"></script>
 <script src="report-share.js"></script>
