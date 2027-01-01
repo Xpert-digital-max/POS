@@ -196,6 +196,7 @@
                 <button id="btnAcceptService" onclick="acceptServiceRequest()" style="background: #FF9800; color: white; border: none; padding: 8px 15px; border-radius: 6px; font-weight: bold; cursor: pointer;">รับทราบ / ไปที่โต๊ะ</button>
             </div>
 
+            <div id="tableBillPicker"></div>
             <div id="timedServicePanel" hidden></div>
             <div id="tableTransferPanel" hidden></div>
             <div id="modalBillArea">
@@ -222,6 +223,7 @@
         let tables = [];
         let activeSessions = [];
         let tableBillController=null;
+        let reservationController=null;
         let newOrders = [];
         let printedOrderIds = JSON.parse(localStorage.getItem('printed_orders') || '[]'); 
         let serviceRequests = [];
@@ -722,9 +724,10 @@
                     else if (session.session_status === 'payment_pending') { cardClass = 'status-billing'; statusText = 'กำลังชำระเงิน'; } 
                     else { cardClass = 'status-dining'; statusText = '🍽️ กำลังทาน'; }
                 }
-                html += `<div data-table-id="${table.id}" data-session-id="${session?.id||''}" class="table-card ${cardClass}" onclick="openTableModal('${table.id}')"><h3>${table.table_name}</h3><div class="table-status">${statusText}</div>${Number(session?.running_timer_count||0)>0?`<div style="color:#1d4ed8;font-weight:bold">⏱ กำลังจับเวลา ${Number(session.running_timer_count)} รายการ</div>`:''}</div>`;
+                html += `<div data-table-id="${table.id}" data-session-id="${session?.id||''}" class="table-card ${cardClass}" onclick="openTableModal('${table.id}')"><h3>${table.table_name}</h3><div class="table-status">${statusText}</div>${activeSessions.filter(s=>s.table_id===table.id).length>1?`<div>มี ${activeSessions.filter(s=>s.table_id===table.id).length} บิล • เลือกบิลก่อนจัดการ</div>`:''}${Number(session?.running_timer_count||0)>0?`<div style="color:#1d4ed8;font-weight:bold">⏱ กำลังจับเวลา ${Number(session.running_timer_count)} รายการ</div>`:''}</div>`;
             });
             container.innerHTML = html;
+            syncReservationBoard();
         }
 
         // ==================== ระบบสร้าง/แก้ไข/ลบโต๊ะ ====================
@@ -1342,18 +1345,30 @@
             if(!serviceTimerController)serviceTimerController=NPXTimedServices.mount(document.getElementById('timedServicePanel'),()=>({url:CONFIG.supabaseUrl,key:CONFIG.supabaseKey,branchId:staffBranchId,staffToken:NPXStaff.read()?.staff_token,cashierPin:JSON.parse(localStorage.getItem('staff_session')||'{}').pin,canCancel:true,canChange:()=>!billDiscountDirty()}),async()=>{await fetchData();if(currentViewingTable)await refreshModalData(true);},{summaryOnly:true});
             serviceTimerController.setSession(currentViewingSession?.id||null);
         }
+        function syncReservationBoard(){
+            if(!window.NPXServiceReservations||!staffBranchId)return;
+            if(!reservationController)reservationController=NPXServiceReservations.mount(()=>document.getElementById('tableGrid'),()=>({url:CONFIG.supabaseUrl,key:CONFIG.supabaseKey,branchId:staffBranchId,credentials:NPXStaff.credentials(),role:NPXStaff.read()?.context?.role||'cashier',canBook:NPXStaff.read()?.context?.permissions?.open_tables!==false,tables}),async r=>{await fetchData();await openTableModal(r.table_id,r.session_id);},fetchData);
+            reservationController.decorate();
+        }
         function tableBillContext(){return{url:CONFIG.supabaseUrl,key:CONFIG.supabaseKey,branchId:staffBranchId,credentials:NPXStaff.credentials(),session:currentViewingSession,tables,sessions:activeSessions,canChange:()=>!billDiscountDirty()};}
         function syncTableBillPanel(){
             if(!window.NPXTableBills)return;
             if(!tableBillController)tableBillController=NPXTableBills.mount(document.getElementById('tableTransferPanel'),tableBillContext,async result=>{
                 await fetchData();if(result?.table_id)currentViewingTable=tables.find(t=>t.id===result.table_id)||currentViewingTable;
+                if(result?.session_id)currentViewingSession=activeSessions.find(s=>s.id===result.session_id)||null;
                 if(currentViewingTable)await refreshModalData(true);
                 if(result)alert(result.kind==='move'?'ย้ายโต๊ะแล้ว กรุณาพิมพ์ QR ของโต๊ะใหม่ให้ลูกค้า':'รวมบิลแล้ว ใช้ QR ของโต๊ะปลายทางและตรวจยอดก่อนรับชำระ');
             });
             tableBillController.setSession(currentViewingSession?.id||null);tableBillController.refresh();
         }
-        async function openTableModal(tableId) {
-            currentViewingSession = null;
+        function renderBillPicker(bills){
+            const host=document.getElementById('tableBillPicker');host.replaceChildren();if(bills.length<2)return;
+            const label=document.createElement('label');label.textContent='โต๊ะนี้มีหลายบิล เลือกบิลที่จะจัดการ';const select=document.createElement('select');select.style.cssText='width:100%;padding:10px;margin:8px 0';
+            for(const b of bills){const o=document.createElement('option');o.value=b.id;o.textContent='บิล '+b.id.slice(0,8)+' • เปิด '+new Date(b.opened_at).toLocaleString('th-TH')+' • '+Number(b.bill_amount||0).toLocaleString('th-TH')+' บาท'+(b.running_timer_count?' • มีตัวจับเวลา':'');o.selected=b.id===currentViewingSession?.id;select.append(o);}
+            select.onchange=()=>{if(billDiscountDirty()){alert('บันทึกหรือล้างส่วนลดก่อนเปลี่ยนบิล');select.value=currentViewingSession?.id||'';return;}currentViewingSession=bills.find(b=>b.id===select.value);refreshModalData(true);};label.append(select);host.append(label);
+        }
+        async function openTableModal(tableId,sessionId=null) {
+            currentViewingSession = sessionId?activeSessions.find(s=>s.id===sessionId&&s.table_id===tableId)||null:null;
             currentViewingTable = tables.find(t => t.id === tableId); 
             document.getElementById('tableModal').style.display = 'flex'; 
             await refreshModalData();
@@ -1371,7 +1386,9 @@
             if (!currentViewingTable || (!force && billDiscountDirty())) return;
             document.getElementById('modalTableName').innerText = `โต๊ะ ${currentViewingTable.table_name}`;
             
-            currentViewingSession = activeSessions.find(s => s.table_id === currentViewingTable.id);
+            const tableBills=activeSessions.filter(s=>s.table_id===currentViewingTable.id);
+            currentViewingSession = tableBills.find(s=>s.id===currentViewingSession?.id)||tableBills[0];
+            renderBillPicker(tableBills);
             syncTimedServicePanel();
             syncTableBillPanel();
             const req = serviceRequests.find(r => r.table_id === currentViewingTable.id);
@@ -1906,6 +1923,7 @@ window.addEventListener('load', function(){ setTimeout(function(){ try{ window.p
 <script>NPXPrinting.mountSettings(document.getElementById("npxPrinterSettings"),()=>({vendorId:VENDOR_ID,branchId:staffBranchId,client:supabaseClient}));</script>
 <script src="timed-services.js?v=31"></script>
 <script src="table-bill-actions.js?v=30"></script>
+<script src="service-reservations.js?v=32"></script>
 <script src="table-sales-core.js?v=30"></script>
 <script src="sales-category-core.js?v=16"></script>
 <script src="report-share.js"></script>
