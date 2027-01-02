@@ -61,13 +61,13 @@
         wrap(isCancel ? 'ยกเลิกออเดอร์' : order.service_start_notice?(order.service_scheduled_notice?'ใบนัดเริ่มบริการรายชั่วโมง':'ใบเริ่มบริการรายชั่วโมง'): (station==='kitchen'?'ใบสั่งอาหาร • ครัว':'ใบสั่งเครื่องดื่ม • แคชเชียร์'),30,true);
         wrap(order.displayTitle || 'ออเดอร์',34,true);
         wrap(order.branchName || '',22,false);
-        wrap('อ้างอิง: '+(order.reference_no || order.shortRef || order.id || '-'),20,false);
+        wrap('เลขออเดอร์: '+(order.order_number || order.reference_no || order.shortRef || order.id || '-'),28,true);
         wrap(new Date(order.created_at || Date.now()).toLocaleString('th-TH'),20,false);
         wrap('--------------------------------',22,false);
         for (const item of items) {
-            wrap(item.qty+' x '+item.name,28,true);
-            if (item.option) wrap('ตัวเลือก: '+item.option,22,false);
-            if (item.note) wrap('หมายเหตุ: '+item.note,22,true);
+            wrap(item.qty+' x '+item.name,38,true);
+            if (item.option) wrap('ตัวเลือก: '+item.option,28,false);
+            if (item.note) wrap('หมายเหตุ: '+item.note,30,true);
             wrap('',12,false);
         }
         if(order.service_start_notice){wrap(order.service_scheduled_notice?'รอเริ่มตามเวลาที่กำหนด • ยังไม่คิดค่าบริการ':'บันทึกเริ่มแล้ว • ยังไม่ใช่ใบรับชำระเงิน',22,true);if(order.requested_by)wrap('ผู้บันทึก: '+order.requested_by,22,false);}

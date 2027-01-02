@@ -11,7 +11,7 @@
 <script src="staff-client.js?v=21-switch"></script>
 <script src="staff-switch.js?v=21"></script>
 <script src="staff-transport.js?v21"></script>
-<script src="staff-print-relay.js?v=25"></script>
+<script src="staff-print-relay.js?v=35"></script>
 <script src="catalog-manager.js?v=26"></script>
 <script src="staff-menu.js?v=26"></script>
     <style>
@@ -614,6 +614,7 @@
                         if (o.table_sessions && ['closed','cancelled','paid'].includes(String(o.table_sessions.session_status || '').toLowerCase())) return;
 
                         o.source = 'dine_in';
+                        o.reference_no = o.order_number || o.reference_no;
                         o.displayTitle = 'โต๊ะ ' + (o.restaurant_tables ? o.restaurant_tables.table_name : '-');
                         o.branchName = branchNameMap[o.branch_id] || 'สาขาหลัก';
                         o.badgeHtml = '<span style="background: #f3e5f5; color: #7b1fa2; padding: 3px 8px; border-radius: 12px; font-size: 11px; border: 1px solid #ce93d8;">🟣 Dine-in</span>';
@@ -1272,9 +1273,9 @@
             items.forEach(item => {
                 itemsHtml += `
                 <div style="margin-bottom: 8px; border-bottom: 1px dotted #ccc; padding-bottom: 5px;">
-                    <strong style="font-size: 18px;">[ ${item.qty} ] ${item.name}</strong>
-                    ${item.option ? `<div style="padding-left: 20px; font-size: 14px;">- ${item.service_timer_id?billEscape(item.option):item.option}</div>` : ''}
-                    ${item.note ? `<div style="padding-left: 20px; font-size: 14px; font-weight: bold;">** ${item.note}</div>` : ''}
+                    <strong style="font-size: 24px;">[ ${item.qty} ] ${item.name}</strong>
+                    ${item.option ? `<div style="padding-left: 20px; font-size: 18px;">- ${item.service_timer_id?billEscape(item.option):item.option}</div>` : ''}
+                    ${item.note ? `<div style="padding-left: 20px; font-size: 18px; font-weight: bold;">** ${item.note}</div>` : ''}
                 </div>`;
             });
 
@@ -1285,6 +1286,7 @@
                     <div class="print-header">
                         ${title}
                         <div class="print-table-name">${tableName}</div>
+                        <div style="font-size:18px;font-weight:bold;">เลขออเดอร์: ${billEscape(order.order_number || order.reference_no || order.id)}</div>
                         <div>เวลาสั่ง: ${time}</div>
                     </div>
                     <div style="margin-top: 10px;">${itemsHtml}</div>
@@ -1925,7 +1927,7 @@ window.addEventListener('load', function(){ setTimeout(function(){ try{ window.p
         });
 
 </script>
-<script src="printer-client.js?v=31"></script>
+<script src="printer-client.js?v=35"></script>
 <script>NPXPrinting.mountSettings(document.getElementById("npxPrinterSettings"),()=>({vendorId:VENDOR_ID,branchId:staffBranchId,client:supabaseClient}));</script>
 <script src="timed-services.js?v=34"></script>
 <script src="table-bill-actions.js?v=30"></script>
