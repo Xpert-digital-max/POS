@@ -1,0 +1,26 @@
+'use strict';
+const {PGlite}=require('@electric-sql/pglite'),fs=require('node:fs'),assert=require('node:assert/strict');
+(async()=>{
+const db=new PGlite();await db.exec(`create role anon;create role authenticated;create role service_role bypassrls;grant usage on schema public to anon,authenticated,service_role;
+create table branches(id uuid primary key,merchant_id text,branch_name text);
+create table restaurant_tables(id uuid primary key,vendor_id text,branch_id uuid);
+create table table_sessions(id uuid primary key default gen_random_uuid(),vendor_id text,branch_id uuid,table_id uuid,opened_at timestamptz default now(),created_at timestamptz default now(),bill_amount numeric default 99);
+create table table_orders(id uuid primary key default gen_random_uuid(),vendor_id text,branch_id uuid,table_session_id uuid,created_at timestamptz default now());
+create table staff_print_requests(id uuid primary key default gen_random_uuid(),vendor_id text,branch_id uuid,table_session_id uuid,kind text,snapshot jsonb,created_at timestamptz default now());`);
+const id=()=>crypto.randomUUID(),b=id(),b2=id(),t=id(),t2=id(),legacy=id();await db.query("insert into branches values($1,'V','สาขาหลัก'),($2,'V','Other')",[b,b2]);await db.query("insert into restaurant_tables values($1,'V',$2),($3,'V',$4)",[t,b,t2,b2]);await db.query("insert into table_sessions(id,vendor_id,table_id,opened_at)values($1,'V',$2,'2027-01-02T11:00Z')",[legacy,t]);
+const legacyOrder=id();await db.query("insert into table_orders(id,vendor_id,table_session_id,created_at)values($1,'V',$2,'2027-01-02T11:00Z')",[legacyOrder,legacy]);
+await db.exec(fs.readFileSync(__dirname+'/../../security/table_document_numbers.sql','utf8'));
+const session=async(at,table=t,branch=b)=>(await db.query("insert into table_sessions(vendor_id,branch_id,table_id,opened_at)values('V',$1,$2,$3)returning *",[branch,table,at])).rows[0];
+const order=async(s,at)=>(await db.query("insert into table_orders(vendor_id,branch_id,table_session_id,created_at)values('V',$1,$2,$3)returning *",[s.branch_id,s.id,at])).rows[0];
+const s=await session('2027-01-02T16:59:59Z');assert.equal(s.bill_number,'20270102-001');const next=await session('2027-01-02T17:00:00Z');assert.equal(next.bill_number,'20270103-001');const branch=await session('2027-01-02T11:00Z',t2,b2);assert.equal(branch.bill_number,'20270102-001');
+const o=await order(s,'2027-01-02T16:59Z');assert.equal(o.order_number,'20270102-001');assert.equal((await order(s,'2027-01-02T16:59Z')).order_number,'20270102-002');
+await assert.rejects(()=>db.query("update table_sessions set bill_number='FORGED' where id=$1",[s.id]),/แก้เลขบิล/);await assert.rejects(()=>db.query("update table_orders set order_number='FORGED' where id=$1",[o.id]),/แก้เลขออเดอร์/);
+const job=async(kind,sid=s.id,order=o)=>(await db.query("insert into staff_print_requests(vendor_id,branch_id,table_session_id,kind,snapshot)values('V',$1,$2,$3,$4)returning *",[b,sid,kind,JSON.stringify({order:{id:order.id},net:99})])).rows[0];
+const first=await job('check_bill'),second=await job('check_bill');assert.equal(first.snapshot.bill_number,s.bill_number);assert.equal(first.snapshot.reprint_count,0);assert.equal(second.snapshot.reprint_count,1);assert.equal(second.snapshot.print_number,2);assert.equal((await job('order_ticket')).snapshot.order.reference_no,o.order_number);const oldTicket=await job('order_ticket',legacy,{id:legacyOrder});assert.equal(oldTicket.snapshot.order.order_number,'20270102-003');assert.equal((await job('order_ticket',legacy,{id:legacyOrder})).snapshot.order.order_number,oldTicket.snapshot.order.order_number);
+assert.equal((await job('check_bill',legacy)).snapshot.reprint_count,0);assert.equal((await db.query('select bill_amount,bill_number from table_sessions where id=$1',[legacy])).rows[0].bill_number,null);
+const legacyNo=(await job('check_bill',legacy)).snapshot.bill_number;assert.equal(legacyNo,'20270102-002');
+await db.exec('begin');const rollback=await session('2027-01-02T12:00Z');await db.exec('rollback');assert.equal((await session('2027-01-02T12:00Z')).bill_number,rollback.bill_number);
+const round=await session('2027-01-02T12:00Z');assert.equal((await job('check_bill',round.id)).snapshot.reprint_count,0);await db.query("update pos_document_counters set last_number=999 where vendor_id='V' and branch_id=$1 and doc_kind='order' and doc_date='2027-01-02'",[b]);assert.equal((await order(s,'2027-01-02T16:59Z')).order_number,'20270102-1000');
+await assert.rejects(()=>db.query("insert into table_orders(vendor_id,branch_id,table_session_id)values('V',$1,$2)",[b2,s.id]),/สาขา/);
+await db.exec('set role anon');await assert.rejects(()=>db.query('select * from pos_document_counters'),/permission denied/);await assert.rejects(()=>db.query("select pos_document_number('bill',$1,'V',$2,now())",[id(),b]),/permission denied/);await db.exec('reset role');await db.close();console.log('PASS document numbers: Bangkok date, scoped sequential IDs, immutable originals, private allocation, legacy snapshots, bill repeat counts and rollback.');
+})().catch(e=>{console.error(e.message,e.where);process.exit(1);});

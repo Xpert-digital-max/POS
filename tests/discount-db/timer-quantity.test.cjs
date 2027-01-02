@@ -29,6 +29,7 @@ const session=async()=>(await db.query("insert into table_sessions(vendor_id,bra
 let oldSession=await session();const old=(await db.query("select pos_start_service_timer('V',$1,$2,$3,now()-interval '70 minutes','','cashier',$4) t",[branch,oldSession.id,item,crypto.randomUUID()])).rows[0].t;
 const oldStopped=(await db.query("select pos_stop_service_timer('V',$1,$2,$3,'cashier') t",[branch,oldSession.id,old.id])).rows[0].t;
 await db.exec(fs.readFileSync(path.join(__dirname,'../../security/timed_service_quantity.sql'),'utf8'));
+await db.exec(fs.readFileSync(path.join(__dirname,'../../security/table_document_numbers.sql'),'utf8'));
 assert.equal((await db.query('select quantity from table_service_timers where id=$1',[old.id])).rows[0].quantity,1);
 assert.equal((await db.query('select amount from table_service_timers where id=$1',[old.id])).rows[0].amount,Number(oldStopped.amount).toFixed(2));
 const startAt=(await db.query("select date_trunc('hour',statement_timestamp())-interval '2 hours' as stamp")).rows[0].stamp;
