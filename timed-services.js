@@ -2,7 +2,6 @@
 const E=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const money=n=>new Intl.NumberFormat('th-TH',{style:'currency',currency:'THB',maximumFractionDigits:2}).format(Number(n));
 function localValue(instant){return new Date(new Date(instant).getTime()+7*3600000).toISOString().slice(0,16);}
-function secondsValue(instant){return new Date(new Date(instant).getTime()+7*3600000).toISOString().slice(0,19);}
 function stopInstant(value){if(!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2}(\.\d{1,3})?)?$/.test(value))throw Error('กรอกวันและเวลาหยุด');const d=new Date(value+(value.length===16?':00':'')+'+07:00');if(!Number.isFinite(d.getTime()))throw Error('เวลาหยุดไม่ถูกต้อง');return d.toISOString();}
 function quarterValue(instant){const value=localValue(instant),m=Math.floor(Number(value.slice(-2))/15)*15;return value.slice(0,-2)+String(m).padStart(2,'0');}
 function startInstant(value){if(!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/.test(value))throw Error('กรอกวันและเวลาเริ่ม');const d=new Date(value+':00+07:00');if(!Number.isFinite(d.getTime()))throw Error('เวลาเริ่มไม่ถูกต้อง');return d.toISOString();}
@@ -58,11 +57,22 @@ function mount(host,getContext,onChanged,options={}){
   const stop=e.target.closest('[data-stop]'),cancel=e.target.closest('[data-cancel]');
   if(stop){
    const t=data.timers.find(t=>t.id===stop.dataset.stop),article=stop.closest('article');if(Date.parse(t.started_at)>Date.now()+offset){message.textContent='ยังไม่ถึงเวลาเริ่ม หากลงผิดให้ยกเลิกรายการ';return;}if(article.querySelector('[data-stop-form]'))return;
-   const editor=document.createElement('form');editor.dataset.stopForm=t.id;const label=document.createElement('label');label.textContent='วันและเวลาหยุด (ย้อนหลังหรือปัจจุบัน)';const input=document.createElement('input');input.type='datetime-local';input.step='1';input.name='finished';input.required=true;input.value=secondsValue(Date.now()+offset);input.min=secondsValue(t.started_at);label.append(input);editor.append(label);
-   const preview=document.createElement('p');editor.append(preview);const draw=()=>{try{const end=stopInstant(input.value),x=estimate(t.started_at,end,t.hourly_rate,t.quantity||1);preview.textContent='ราคา '+money(t.hourly_rate)+' × จำนวน '+(t.quantity||1)+' × '+x.hours+' ชั่วโมง = '+money(x.amount);}catch{preview.textContent='กรอกวันและเวลาหยุด';}};input.oninput=draw;
-   const now=document.createElement('button');now.type='button';now.textContent='ใช้เวลาปัจจุบัน';now.onclick=()=>{input.value=secondsValue(Date.now()+offset);draw();};editor.append(now);
+   const editor=document.createElement('form');editor.dataset.stopForm=t.id;
+   const heading=document.createElement('p');heading.textContent='วันและเวลาหยุด (ย้อนหลังหรือปัจจุบัน)';editor.append(heading);
+   const clock=document.createElement('div');clock.style.cssText='display:flex;gap:8px;flex-wrap:wrap';editor.append(clock);
+   function field(text,tag,name){const label=document.createElement('label');label.textContent=text;const control=document.createElement(tag);control.name=name;control.required=true;label.append(control);clock.append(label);return control;}
+   const day=field('วันที่หยุด','input','stopDate');day.type='date';day.min=localValue(t.started_at).slice(0,10);day.max=localValue(Date.now()+offset).slice(0,10);
+   const hour=field('ชั่วโมง','select','stopHour'),minute=field('นาที','select','stopMinute');
+   for(let h=0;h<24;h++){const value=String(h).padStart(2,'0');hour.add(new Option(value,value));}
+   for(const value of ['00','15','30','45'])minute.add(new Option(value,value));
+   function setStop(value){const [date,time]=value.split('T');day.value=date;hour.value=time.slice(0,2);minute.value=time.slice(3,5);}
+   function readStop(){if(!['00','15','30','45'].includes(minute.value))throw Error('นาทีหยุดต้องเป็น 00, 15, 30 หรือ 45');return day.value+'T'+hour.value+':'+minute.value;}
+   setStop(quarterValue(Date.now()+offset));
+   const preview=document.createElement('p');editor.append(preview);const draw=()=>{try{const end=stopInstant(readStop());if(Date.parse(end)<Date.parse(t.started_at)||Date.parse(end)>Date.now()+offset)throw Error('เวลาหยุดต้องไม่ก่อนเวลาเริ่มและไม่เกินเวลาปัจจุบัน');const x=estimate(t.started_at,end,t.hourly_rate,t.quantity||1);preview.textContent='ราคา '+money(t.hourly_rate)+' × จำนวน '+(t.quantity||1)+' × '+x.hours+' ชั่วโมง = '+money(x.amount);}catch(error){preview.textContent=error.message;}};clock.oninput=draw;clock.onchange=draw;
+   const note=document.createElement('small');note.textContent='เลือกนาที 00 / 15 / 30 / 45 • เวลาปัจจุบันจะเลือกช่วง 15 นาทีล่าสุดที่ผ่านมา';editor.append(note);
+   const now=document.createElement('button');now.type='button';now.textContent='ใช้เวลาปัจจุบัน (ช่วง 15 นาทีล่าสุด)';now.onclick=()=>{day.max=localValue(Date.now()+offset).slice(0,10);setStop(quarterValue(Date.now()+offset));draw();};editor.append(now);
    const submit=document.createElement('button');submit.type='submit';submit.textContent='ยืนยันหยุดเวลาและลงบิล';editor.append(submit);
-   editor.onsubmit=event=>{event.preventDefault();let end;try{end=stopInstant(input.value);if(Date.parse(end)<Date.parse(t.started_at)||Date.parse(end)>Date.now()+offset)throw Error('เวลาหยุดต้องไม่ก่อนเวลาเริ่มและไม่เกินเวลาปัจจุบัน');}catch(error){message.textContent=error.message;return;}const x=estimate(t.started_at,end,t.hourly_rate,t.quantity||1);if(confirm('หยุด '+t.service_name+' เวลา '+new Date(end).toLocaleString('th-TH',{timeZone:'Asia/Bangkok'})+' • จำนวน '+(t.quantity||1)+' × '+x.hours+' ชั่วโมง = '+money(x.amount)+' ใช่ไหม?'))change(()=>api('timer_stop',{timer_id:t.id,stopped_at:end}));};article.append(editor);draw();
+   editor.onsubmit=event=>{event.preventDefault();let end;try{end=stopInstant(readStop());if(Date.parse(end)<Date.parse(t.started_at)||Date.parse(end)>Date.now()+offset)throw Error('เวลาหยุดต้องไม่ก่อนเวลาเริ่มและไม่เกินเวลาปัจจุบัน');}catch(error){message.textContent=error.message;return;}const x=estimate(t.started_at,end,t.hourly_rate,t.quantity||1);if(confirm('หยุด '+t.service_name+' เวลา '+new Date(end).toLocaleString('th-TH',{timeZone:'Asia/Bangkok',year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',hourCycle:'h23'})+' • จำนวน '+(t.quantity||1)+' × '+x.hours+' ชั่วโมง = '+money(x.amount)+' ใช่ไหม?'))change(()=>api('timer_stop',{timer_id:t.id,stopped_at:end}));};article.append(editor);draw();
   }else if(cancel){const reason=prompt('เหตุผลยกเลิกรายการจับเวลา (เก็บประวัติไว้)');if(reason?.trim())change(()=>api('timer_cancel',{timer_id:cancel.dataset.cancel,reason:reason.trim()}));}
  };
 
