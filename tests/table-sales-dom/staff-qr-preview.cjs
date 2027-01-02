@@ -1,0 +1,30 @@
+'use strict';
+const {JSDOM}=require('jsdom'),fs=require('node:fs'),assert=require('node:assert/strict');
+(async()=>{
+ const dom=new JSDOM('<body></body>',{runScripts:'outside-only',url:'https://xpert-digital-max.github.io/POS/staff-mobile.html'}),w=dom.window;
+ w.HTMLDialogElement.prototype.showModal=function(){this.open=true;};w.HTMLDialogElement.prototype.close=function(){this.open=false;this.dispatchEvent(new w.Event('close'));};
+ const urls=[];w.QRious=function(o){urls.push(o.value);this.toDataURL=()=> 'data:image/png;base64,AA==';};
+ w.eval(fs.readFileSync(__dirname+'/../../staff-qr-preview.js','utf8'));
+ const sid='11111111-1111-4111-8111-111111111111',tid='22222222-2222-4222-8222-222222222222';
+ let token='table-token',fail=false,stale=false,jobState='queued';const calls=[];
+ const preview=()=>({store_name:'ร้านทดสอบ',table_name:'17',table_id:tid,session_id:sid,table_token:token,order_url:'https://xpert-digital-max.github.io/POS/table-order.html?table_token='+token+'&session_id='+sid});
+ const call=async(a,d)=>{calls.push({a,d:JSON.parse(JSON.stringify(d))});if(a==='table_qr_preview')return preview();if(stale)throw Error('QR เปลี่ยนแล้ว กรุณาเปิดตัวอย่างใหม่ก่อนพิมพ์');if(fail)throw Error('เครือข่ายไม่ตอบสนอง');return {state:jobState};};
+ const ctl=w.NPXStaffQrPreview.create(call,async()=>{throw Error('refresh failed');});
+ const btn=(d,t)=>[...d.querySelectorAll('button')].find(b=>b.textContent.includes(t));
+ let d=await ctl.open(sid);assert.equal(urls[0],preview().order_url);assert.equal(calls.filter(x=>x.a==='confirm_table_qr').length,0);btn(d,'ปิดตัวอย่าง').click();assert.equal(calls.length,1);
+ d=await ctl.open(sid);fail=true;await btn(d,'ยืนยันพิมพ์').onclick();const first=calls.at(-1);assert.equal(first.d.expected_order_url,preview().order_url);btn(d,'ปิดตัวอย่าง').click();
+ d=await ctl.open(sid);fail=false;await btn(d,'ยืนยันพิมพ์').onclick();assert.deepEqual(calls.at(-1),first);assert.match(d.textContent,/ส่งคิวพิมพ์แล้ว/);assert.equal(btn(d,'ส่งคำขอแล้ว').disabled,true);assert.match(d.textContent,/โหลดประวัติ/);btn(d,'ปิดตัวอย่าง').click();
+ d=await ctl.open(sid);stale=true;await btn(d,'ยืนยันพิมพ์').onclick();assert.equal(d.querySelector('img'),null);assert.equal(btn(d,'ยืนยันพิมพ์').disabled,true);stale=false;await btn(d,'โหลด QR ใหม่').onclick();assert.ok(d.querySelector('img'));btn(d,'ปิดตัวอย่าง').click();
+ const invalid=w.NPXStaffQrPreview.create(async()=>({...preview(),order_url:'https://evil.example/?table_token=x&session_id='+sid}));d=await invalid.open(sid);assert.equal(d.querySelector('img'),null);assert.equal(btn(d,'ยืนยันพิมพ์').disabled,true);btn(d,'ปิดตัวอย่าง').click();
+ let resolve;const pending=w.NPXStaffQrPreview.create(async(a)=>a==='table_qr_preview'?preview():new Promise(r=>{resolve=r;}));d=await pending.open(sid);const confirm=btn(d,'ยืนยันพิมพ์'),a=confirm.onclick(),b=confirm.onclick();assert.equal(confirm.disabled,true);btn(d,'ปิดตัวอย่าง').click();assert.equal(d.open,true);resolve({state:'queued'});await Promise.all([a,b]);btn(d,'ปิดตัวอย่าง').click();
+ const js=fs.readFileSync(__dirname+'/../../staff-mobile.js','utf8');assert.match(js,/defer_qr_print:true/);assert.match(js,/if\(kind==='table_qr'\)return previewQr\(sessionId\)/);
+
+ const app=new JSDOM(fs.readFileSync(__dirname+'/../../staff-mobile.html','utf8'),{runScripts:'outside-only',url:'https://xpert-digital-max.github.io/POS/staff-mobile.html?vid=V'}),aw=app.window,appCalls=[];
+ aw.HTMLDialogElement.prototype.showModal=function(){this.open=true;};aw.HTMLDialogElement.prototype.close=function(){this.open=false;this.dispatchEvent(new aw.Event('close'));};aw.alert=()=>{};aw.QRious=w.QRious;
+ aw.NPXStaff={call:async(a,data)=>{appCalls.push({a,data});if(a==='bootstrap')return{store_name:'ร้าน',context:{role:'service',actor_name:'พนักงาน',vendor_id:'V',permissions:{open_tables:true,view_bill:true,print_table_qr:true,print_bill:true}},tables:[{id:tid,name:'17',session:null}],categories:[],menu:[]};if(a==='open_table')return{session_id:sid};if(a==='table_detail')return{table_name:'17',session:{session_status:'open',payment_status:'unpaid'},orders:[],prints:[],slips:[]};if(a==='table_qr_preview')return preview();if(a==='confirm_table_qr')return{state:'queued'};if(a==='queue_print')return{};throw Error(a);}};
+ aw.eval(fs.readFileSync(__dirname+'/../../staff-qr-preview.js','utf8'));aw.eval(js);const tick=()=>new Promise(r=>setTimeout(r,10));await tick();btn(aw.document,'เปิดโต๊ะ / ดู QR').click();await tick();
+ assert.equal(appCalls.find(x=>x.a==='open_table').data.defer_qr_print,true);assert.equal(appCalls.filter(x=>x.a==='queue_print'||x.a==='confirm_table_qr').length,0);assert.ok(aw.document.querySelector('.staff-qr-preview img'));
+ btn(aw.document.querySelector('.staff-qr-preview'),'ยืนยันพิมพ์').click();await tick();assert.equal(appCalls.filter(x=>x.a==='confirm_table_qr').length,1);btn(aw.document.querySelector('.staff-qr-preview'),'ปิดตัวอย่าง').click();
+ btn(aw.document,'พิมพ์เช็คบิล').click();await tick();assert.equal(appCalls.find(x=>x.a==='queue_print').data.kind,'check_bill');btn(aw.document,'พิมพ์ QR สั่งอาหาร').click();await tick();assert.ok(aw.document.querySelector('.staff-qr-preview img'));assert.equal(appCalls.filter(x=>x.a==='confirm_table_qr').length,1);app.window.close();
+ dom.window.close();console.log('PASS QR preview: scan before print, dismiss without queue, pinned URL, stable retry after reopen, stale QR hidden, double-click guard and refresh failure preserves queued result.');
+})().catch(e=>{console.error(e);process.exit(1);});
