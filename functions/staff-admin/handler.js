@@ -27,7 +27,7 @@ export function createStaffHandler({url,key,channelId='2011794866',fetcher=fetch
    }
    if(b.action==='context')return json(200,{success:true,data:await rpc('staff_auth_context',{p_auth:auth})});
    if(b.action==='logout')return json(200,{success:true,data:await rpc('staff_end_session',{p_token:b.staff_token})});
-   const actions=['queue_order_print','browser_print','kitchen_orders','bootstrap','table_detail','open_table','order_food','queue_print','print_history','claim_print','finish_print','prepare_transfer','cancel_transfer','reserve_slip','submit_slip','cashier_mutation','catalog_mutation','authorize','branch_prints'];
+   const actions=['table_qr_preview','confirm_table_qr','queue_order_print','browser_print','kitchen_orders','bootstrap','table_detail','open_table','order_food','queue_print','print_history','claim_print','finish_print','prepare_transfer','cancel_transfer','reserve_slip','submit_slip','cashier_mutation','catalog_mutation','authorize','branch_prints'];
    if(!actions.includes(b.action))return json(400,{error:'คำสั่งไม่ถูกต้อง'});
    const data=b.data||{};
    if(b.action==='reserve_slip'){

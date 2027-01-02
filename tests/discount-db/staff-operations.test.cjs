@@ -23,7 +23,7 @@ alter table table_service_requests add column id uuid default gen_random_uuid(),
 create function owner_get_vendor(p_token uuid)returns jsonb language sql as $$select case when p_token='00000000-0000-4000-8000-000000000001'::uuid then '{"id":"V"}'::jsonb else null end$$;
 create function open_or_get_table_session(p_table_token text)returns jsonb language plpgsql set search_path=public as $$declare t restaurant_tables;s table_sessions;begin select * into t from restaurant_tables where table_token=p_table_token;select * into s from table_sessions where table_id=t.id and session_status not in('closed','cancelled');if not found then insert into table_sessions(vendor_id,branch_id,table_id)values(t.vendor_id,t.branch_id,t.id)returning * into s;end if;return jsonb_build_object('success',true,'session_id',s.id);end$$;
 create function consume_quota_and_close_table(v text,b uuid,s uuid,k text)returns jsonb language plpgsql set search_path=public as $$begin update table_sessions set session_status='closed',payment_status='verified',payment_method='transfer',closed_at=now() where id=s;return '{"success":true}';end$$;`);
-for(const file of ['staff_line_access.sql','staff_table_operations.sql','staff_catalog_operations.sql','staff_cashier_operations.sql','staff_private_grants.sql','staff_mobile_food_print.sql'])await db.exec(fs.readFileSync(path.join(__dirname,'../../security',file),'utf8'));
+for(const file of ['staff_line_access.sql','staff_table_operations.sql','staff_catalog_operations.sql','staff_cashier_operations.sql','staff_private_grants.sql','staff_mobile_food_print.sql','staff_table_qr_preview.sql'])await db.exec(fs.readFileSync(path.join(__dirname,'../../security',file),'utf8'));
 const owner='00000000-0000-4000-8000-000000000001',uid='U'+'a'.repeat(32);
 const branch=(await db.query("insert into branches(merchant_id,branch_name,promptpay_number)values('V','สาขาหลัก','0812345678')returning id")).rows[0].id;
 const other=(await db.query("insert into branches(merchant_id,branch_name)values('FOREIGN','สาขาหลัก')returning id")).rows[0].id;
@@ -91,4 +91,35 @@ await db.exec('set role anon');await assert.rejects(()=>db.query("update table_s
 await assert.rejects(()=>db.query("select staff_close_bill_snapshot($1,'V',0,'cash')",[sid]));
 await assert.rejects(()=>db.query("select consume_quota_and_close_table('V',$1,$2,'FAKE')",[branch,sid]));
 await assert.rejects(()=>db.query('select staff_verified_quote_close($1,$2)',[quote.id,slip]));await assert.rejects(()=>call('bootstrap'));await db.exec('reset role');
+
+// Mobile opening creates a usable bill, but only confirmation creates a print job.
+await db.exec('set role service_role');
+const qrTable=(await db.query("insert into restaurant_tables(vendor_id,branch_id,table_name,table_token)values('V',$1,'QR preview','preview-token')returning id",[branch])).rows[0].id;
+const countJobs=async()=>(await db.query('select count(*) n from staff_print_requests')).rows[0].n;
+const beforeQr=await countJobs();
+await assert.rejects(()=>call('open_table',{table_id:qrTable,defer_qr_print:'true'}),/รูปแบบ/);
+const qrOpen=await call('open_table',{table_id:qrTable,defer_qr_print:true,request_id:request()});
+assert.equal(qrOpen.print_request,undefined);assert.equal(await countJobs(),beforeQr);
+const qp=await call('table_qr_preview',{session_id:qrOpen.session_id});
+assert.equal(new URL(qp.order_url).searchParams.get('session_id'),qrOpen.session_id);assert.equal(new URL(qp.order_url).searchParams.get('table_token'),'preview-token');assert.equal(await countJobs(),beforeQr);
+await assert.rejects(()=>call('table_qr_preview',{session_id:qrOpen.session_id},{owner_token:owner,branch_id:other}),/สาขา/);
+const confirmQr={session_id:qrOpen.session_id,expected_table_id:qrTable,expected_order_url:qp.order_url,request_id:request()};
+await assert.rejects(()=>call('confirm_table_qr',{...confirmQr,expected_order_url:qp.order_url+'WRONG'}),/QR เปลี่ยนแล้ว/);
+const qrJob=await call('confirm_table_qr',confirmQr);assert.equal(await countJobs(),beforeQr+1);assert.equal((await call('confirm_table_qr',confirmQr)).id,qrJob.id);assert.equal(await countJobs(),beforeQr+1);
+assert.equal((await db.query('select snapshot from staff_print_requests where id=$1',[qrJob.id])).rows[0].snapshot.order_url,qp.order_url);
+await db.query("update restaurant_tables set table_token='changed-token' where id=$1",[qrTable]);
+await assert.rejects(()=>call('confirm_table_qr',{...confirmQr,request_id:request()}),/QR เปลี่ยนแล้ว/);
+await db.query("update table_sessions set session_status='closed' where id=$1",[qrOpen.session_id]);
+assert.equal((await call('confirm_table_qr',confirmQr)).id,qrJob.id);assert.equal(await countJobs(),beforeQr+1);
+await assert.rejects(()=>call('table_qr_preview',{session_id:qrOpen.session_id}),/ปิดแล้ว/);
+await assert.rejects(()=>call('confirm_table_qr',{...confirmQr,request_id:request()}),/ปิดแล้ว/);
+const scope=(await call('bootstrap')).context;
+await assert.rejects(()=>db.query('select staff_table_qr_preview($1,$2)',[JSON.stringify({...scope,permissions:{}}),qrOpen.session_id]),/สิทธิ์/);
+await assert.rejects(()=>db.query('select staff_confirm_table_qr($1,$2,$3,$4,$5)',[JSON.stringify({...scope,permissions:{}}),qrOpen.session_id,qrTable,qp.order_url,request()]),/สิทธิ์/);
+await db.exec('reset role;set role anon');
+await assert.rejects(()=>db.query('select staff_table_qr_preview($1,$2)',[JSON.stringify(scope),qrOpen.session_id]),/permission denied/);
+await assert.rejects(()=>db.query('select staff_confirm_table_qr($1,$2,$3,$4,$5)',[JSON.stringify(scope),qrOpen.session_id,qrTable,qp.order_url,request()]),/permission denied/);
+await db.exec('reset role');
+console.log('PASS mobile QR: deferred opening, read-only preview, canonical URL snapshot, scoped permissions, stale QR rejected and idempotent confirmation after close.');
+
 await db.close();console.log('PASS staff operations: scoped live roles, canonical order prices, immutable print snapshots and leases, payment freeze, untrusted result cannot close, verified atomic close and archived menu history.');})().catch(e=>{console.error(e.message,e.where,e.internalQuery);process.exit(1)});
